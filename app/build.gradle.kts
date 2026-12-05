@@ -11,9 +11,12 @@ android {
         applicationId = "com.example.sahteavcisi"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
+        buildConfigField("String", "API_URL", "\"https://realify-api.veyseltosun-vt.workers.dev\"")
+        buildConfigField("String", "APP_TOKEN", "\"${System.getenv("REALIFY_APP_TOKEN") ?: ""}\"")
     }
+    buildFeatures { buildConfig = true }
     buildTypes {
         release { isMinifyEnabled = false }
     }

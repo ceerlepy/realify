@@ -9,9 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
-import android.text.InputType
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -32,21 +30,13 @@ class MainActivity : Activity() {
             Button(this).apply { text = label; setOnClickListener { onClick() } }.also { root.addView(it) }
 
         root.addView(TextView(this).apply {
-            text = "Alışveriş uygulamasında ürüne bakarken sağ üstteki 🛡️ baloncuğuna dokun; " +
-                "ürün ve satıcı Reddit, Trustpilot, Google ve diğer kaynaklarda kontrol edilsin."
+            text = "Alışveriş uygulamasında ürüne bakarken sağ üstteki 🕸️ baloncuğuna dokun; " +
+                "ürün ve satıcı Reddit, Trustpilot, Şikayetvar ve diğer kaynaklarda kontrol edilsin."
             textSize = 15f
             setPadding(0, 0, 0, pad)
         })
         status = TextView(this).apply { textSize = 14f; setPadding(0, 0, 0, pad) }
         root.addView(status)
-
-        val keyInput = EditText(this).apply {
-            hint = "Claude API anahtarı (sk-ant-…)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(Prefs.apiKey(this@MainActivity))
-        }
-        root.addView(keyInput)
-        button("Anahtarı kaydet") { Prefs.setApiKey(this, keyInput.text.toString()); refresh() }
 
         button("1. Kullanım erişimi izni ver") {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -80,7 +70,6 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         status.text = """
-            ${mark(Prefs.apiKey(this).isNotBlank())} API anahtarı
             ${mark(Perms.usageAccess(this))} Kullanım erişimi
             ${mark(Perms.overlay(this))} Üstte gösterme
             ${mark(notif)} Bildirimler

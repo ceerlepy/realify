@@ -22,14 +22,6 @@ object AppState {
     @Volatile var lastTarget: String? = null  // en son ön plandaki hedef uygulama
 }
 
-object Prefs {
-    private const val FILE = "app"
-    fun apiKey(ctx: Context): String =
-        ctx.getSharedPreferences(FILE, 0).getString("api_key", "") ?: ""
-    fun setApiKey(ctx: Context, v: String) =
-        ctx.getSharedPreferences(FILE, 0).edit().putString("api_key", v.trim()).apply()
-}
-
 object Perms {
     fun usageAccess(ctx: Context): Boolean {
         val ops = ctx.getSystemService(AppOpsManager::class.java)

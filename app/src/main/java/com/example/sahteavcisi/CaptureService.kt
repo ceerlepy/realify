@@ -111,7 +111,7 @@ class CaptureService : Service() {
             val text = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0))).text
             if (text.isBlank()) throw IllegalStateException("Ekranda okunabilir metin bulunamadı")
             val app = TARGET_APPS[AppState.lastTarget] ?: "Bilinmeyen uygulama"
-            val result = Analyzer.analyze(this@CaptureService, app, text)
+            val result = Analyzer.analyze(app, text)
             Notifs.result(this@CaptureService, result)
         } catch (e: Exception) {
             Notifs.error(this@CaptureService, e.message ?: e.toString())

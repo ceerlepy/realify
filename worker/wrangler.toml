@@ -1,0 +1,14 @@
+name = "realify-api"
+main = "index.js"
+compatibility_date = "2025-09-01"
+
+[ai]
+binding = "AI"
+
+[vars]
+# Workers AI modeli (Free planda kullanılabilir olmalı)
+MODEL = "@cf/meta/llama-3.1-8b-instruct"
+
+# Secrets (CI'da wrangler-action ile set edilir):
+#   TAVILY_API_KEY  - tavily.com ücretsiz anahtar
+#   APP_TOKEN       - uygulamanın gönderdiği paylaşılan token
