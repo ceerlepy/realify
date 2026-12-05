@@ -153,7 +153,7 @@ Her katmanı AYRI değerlendir:
 }
 
 async function llm(env, messages, maxTokens) {
-  const r = await env.AI.run(env.MODEL || "@cf/meta/llama-3.1-8b-instruct", {
+  const r = await env.AI.run(env.MODEL || "@cf/meta/llama-3.1-8b-instruct-fp8-fast", {
     messages, max_tokens: maxTokens, temperature: 0.1,
   });
   const s = typeof r === "string" ? r : (r && (r.response ?? r.result?.response)) ;
