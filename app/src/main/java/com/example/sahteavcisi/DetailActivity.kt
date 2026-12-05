@@ -39,6 +39,21 @@ class DetailActivity : Activity() {
         json.optString("seller").takeIf { it.isNotBlank() }?.let { text("Satıcı: $it") }
         text(json.optString("summary"), 16f)
 
+        json.optJSONObject("levels")?.let { lv ->
+            text("Katmanlar", 17f, bold = true)
+            for ((key, name) in listOf("urun" to "Ürün", "satici" to "Satıcı", "platform" to "Platform")) {
+                val o = lv.optJSONObject(key) ?: continue
+                val (mark, c) = when (o.optString("verdict")) {
+                    "riskli" -> "⛔ Riskli" to Color.rgb(198, 40, 40)
+                    "supheli" -> "🟠 Şüpheli" to Color.rgb(239, 108, 0)
+                    "guvenilir" -> "✅ Sorun yok" to Color.rgb(46, 125, 50)
+                    else -> "➖ Belirsiz" to Color.DKGRAY
+                }
+                val note = o.optString("note").takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""
+                text("$name: $mark$note", 15f, c)
+            }
+        }
+
         json.optJSONArray("reasons")?.let { arr ->
             if (arr.length() > 0) text("Neden?", 17f, bold = true)
             for (i in 0 until arr.length()) text("• " + arr.optString(i))

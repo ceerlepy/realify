@@ -55,14 +55,35 @@ export default {
         .filter(u => allowed.has(u))
         .map(u => ({ title: allowed.get(u) || u, url: u }));
 
-      const verdict = ["guvenilir", "supheli", "riskli", "belirsiz"].includes(v.verdict) ? v.verdict : "belirsiz";
-      return json(result(verdict, ent, v.headline, v.summary,
-        Array.isArray(v.reasons) ? v.reasons.slice(0, 6).map(String) : [], sources));
+      const levels = normLevels(v.levels);
+      // Genel karar: ürün ve satıcı katmanlarının en kötüsü (platform ayrı gösterilir)
+      let verdict = worst([levels.urun.verdict, levels.satici.verdict]);
+      if (verdict === "belirsiz" && VERDICTS.includes(v.verdict)) verdict = v.verdict;
+      const out = result(verdict, ent, v.headline, v.summary,
+        Array.isArray(v.reasons) ? v.reasons.slice(0, 6).map(String) : [], sources);
+      out.levels = levels;
+      return json(out);
     } catch (e) {
       return json({ error: String(e && e.message || e).slice(0, 300) }, 502);
     }
   },
 };
+
+const VERDICTS = ["guvenilir", "supheli", "riskli", "belirsiz"];
+const SEVERITY = { belirsiz: 0, guvenilir: 1, supheli: 2, riskli: 3 };
+
+function worst(list) {
+  return list.reduce((a, b) => (SEVERITY[b] > SEVERITY[a] ? b : a), "belirsiz");
+}
+
+function normLevels(l) {
+  const one = x => ({
+    verdict: x && VERDICTS.includes(x.verdict) ? x.verdict : "belirsiz",
+    note: String((x && x.note) || "").slice(0, 200),
+  });
+  l = l && typeof l === "object" ? l : {};
+  return { urun: one(l.urun), satici: one(l.satici), platform: one(l.platform) };
+}
 
 function result(verdict, ent, headline, summary, reasons, sources) {
   return {
@@ -123,7 +144,11 @@ Kurallar:
 - Platformun geneli (ör. Trustpilot'ta "Etsy" sayfası) veya başka satıcılar hakkındaki sonuçlar bu satıcı için kanıt DEĞİLDİR; bunları karara katma, istersen gerekçelerde "genel bilgi" diye belirt.
 - Yeterli kanıt yoksa "belirsiz" de.
 JSON:
-{"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter Türkçe","summary":"2-3 cümle Türkçe özet","reasons":["Türkçe kısa gerekçeler; her birinin başına [Ekran], [Satıcıya dair kaynak] veya [Genel bilgi] yaz"],"sources":["sadece bu satıcıyla ilgili kullandığın URL'ler"]}` },
+Her katmanı AYRI değerlendir:
+- urun: bu ürün sahte/replika/fotoğraftan farklı mı?
+- satici: bu satıcı/mağaza hakkında dolandırıcılık, sahte ürün, gönderilmeyen sipariş sinyali var mı? (ürün iyi görünse bile satıcı riskli olabilir)
+- platform: SADECE platformun kendisi sahte/dolandırıcı bir site ise "riskli" de. Etsy, Amazon gibi büyük platformlarda genel şikayetler varsa "belirsiz" bırak.
+{"levels":{"urun":{"verdict":"guvenilir|supheli|riskli|belirsiz","note":"kısa Türkçe"},"satici":{"verdict":"...","note":"..."},"platform":{"verdict":"...","note":"..."}},"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter Türkçe","summary":"2-3 cümle Türkçe özet","reasons":["Türkçe kısa gerekçeler; her birinin başına [Ekran], [Satıcıya dair kaynak] veya [Genel bilgi] yaz"],"sources":["sadece bu satıcıyla ilgili kullandığın URL'ler"]}` },
   ], 700);
 }
 

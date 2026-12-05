@@ -44,11 +44,20 @@ object Notifs {
 
     fun result(ctx: Context, json: JSONObject) {
         val verdict = json.optString("verdict", "belirsiz")
-        val title = when (verdict) {
+        val levels = json.optJSONObject("levels")
+        fun lv(k: String) = levels?.optJSONObject(k)?.optString("verdict") ?: "belirsiz"
+        val title = when {
+            lv("platform") == "riskli" -> "⛔ Dikkat: bu site/platform riskli görünüyor"
+            lv("satici") == "riskli" -> "⚠️ Dikkat: satıcı riskli görünüyor"
+            lv("urun") == "riskli" -> "⚠️ Dikkat: ürün sahte olabilir"
+            lv("satici") == "supheli" -> "🟠 Satıcıyla ilgili şüpheler var"
+            lv("urun") == "supheli" -> "🟠 Bu ürünle ilgili bazı şüpheler var"
+            else -> when (verdict) {
             "riskli" -> "⚠️ Dikkat: bu ürün riskli görünüyor"
             "supheli" -> "🟠 Bu ürünle ilgili bazı şüpheler var"
             "guvenilir" -> "✅ Belirgin bir sorun bulunamadı"
             else -> "ℹ️ Yeterli bilgi bulunamadı"
+            }
         }
         val headline = json.optString("headline")
         val summary = json.optString("summary")
