@@ -21,6 +21,12 @@ export default {
     const text = String(body.text || "").slice(0, 4000);
     if (!text.trim()) return json({ error: "empty text" }, 400);
 
+    // Günlük sınır (Workers AI ücretsiz kotasını aşmamak için)
+    const lim = await takeQuota(env);
+    if (!lim.ok) {
+      return json({ error: `Günlük kontrol sınırı (${lim.max}) doldu. Yarın (00:00 UTC) tekrar dene.` }, 429);
+    }
+
     try {
       // 1) Ekran metninden ürün / satıcı çıkar
       const ent = await extract(env, app, text);
@@ -40,20 +46,14 @@ export default {
       const seen = new Set();
       const hits = [...r1, ...r2].filter(h => h.url && !seen.has(h.url) && seen.add(h.url)).slice(0, 10);
 
-      if (hits.length === 0) {
-        return json(result("belirsiz", ent, "Bağımsız kaynakta bilgi bulunamadı",
-          "Bu ürün veya satıcı hakkında Reddit, Trustpilot ve benzeri sitelerde bir şey bulunamadı. Bu tek başına ne iyi ne kötü bir işaret.", [], []));
-      }
-
       // 3) Karar
-      const v = await judge(env, app, ent, hits);
+      const v = await judge(env, app, ent, hits, text);
       // Model link uydurmasın: sadece gerçekten bulunan URL'leri kabul et
       const allowed = new Map(hits.map(h => [h.url, h.title]));
       let sources = (Array.isArray(v.sources) ? v.sources : [])
         .map(s => (typeof s === "string" ? s : s && s.url))
         .filter(u => allowed.has(u))
         .map(u => ({ title: allowed.get(u) || u, url: u }));
-      if (sources.length === 0) sources = hits.slice(0, 5).map(h => ({ title: h.title || h.url, url: h.url }));
 
       const verdict = ["guvenilir", "supheli", "riskli", "belirsiz"].includes(v.verdict) ? v.verdict : "belirsiz";
       return json(result(verdict, ent, v.headline, v.summary,
@@ -95,9 +95,11 @@ Use empty strings when unknown. Do not invent.` },
   };
 }
 
-async function judge(env, app, ent, hits) {
-  const evidence = hits.map((h, i) =>
-    `[${i + 1}] ${h.title}\nURL: ${h.url}\n${String(h.content || "").slice(0, 500)}`).join("\n\n");
+async function judge(env, app, ent, hits, screenText) {
+  const evidence = hits.length
+    ? hits.map((h, i) =>
+        `[${i + 1}] ${h.title}\nURL: ${h.url}\n${String(h.content || "").slice(0, 500)}`).join("\n\n")
+    : "(dış kaynakta sonuç bulunamadı)";
   return llm(env, [
     { role: "system", content: "Sen tüketiciyi sahte ürün ve dolandırıcılığa karşı uyaran bir asistansın. Sadece verilen kanıtlara dayan, uydurma. Cevabın SADECE JSON olsun." },
     { role: "user", content:
@@ -106,12 +108,22 @@ async function judge(env, app, ent, hits) {
 Marka: ${ent.brand}
 Satıcı: ${ent.seller}
 
-Arama sonuçları:
+A) EKRAN METNİ — kullanıcının baktığı ilanın kendisi. Bu ilana ve bu satıcıya ait DOĞRUDAN kanıttır
+(puan, yorum sayısı, satış sayısı, rozetler, ekranda görünen yorumlar, fiyat, mağaza bilgisi):
+"""
+${String(screenText).slice(0, 2500)}
+"""
+
+B) DIŞ KAYNAKLAR — web araması sonuçları:
 ${evidence}
 
-Bu kanıtlara göre bu ürün/satıcı için karar ver. Kanıtlar bu satıcı veya ürünle ilgili değilse ya da yetersizse "belirsiz" de.
+Kurallar:
+- Önce A'daki sinyallere bak (ör. çok düşük puan, çok az satış, piyasa değerinin çok altında fiyat, olumsuz yorumlar).
+- B'deki bir sonuç SADECE açıkça bu satıcıdan/mağazadan bahsediyorsa karara katılır.
+- Platformun geneli (ör. Trustpilot'ta "Etsy" sayfası) veya başka satıcılar hakkındaki sonuçlar bu satıcı için kanıt DEĞİLDİR; bunları karara katma, istersen gerekçelerde "genel bilgi" diye belirt.
+- Yeterli kanıt yoksa "belirsiz" de.
 JSON:
-{"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter Türkçe","summary":"2-3 cümle Türkçe özet","reasons":["Türkçe kısa gerekçeler"],"sources":["kullandığın kanıtların URL'leri"]}` },
+{"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter Türkçe","summary":"2-3 cümle Türkçe özet","reasons":["Türkçe kısa gerekçeler; her birinin başına [Ekran], [Satıcıya dair kaynak] veya [Genel bilgi] yaz"],"sources":["sadece bu satıcıyla ilgili kullandığın URL'ler"]}` },
   ], 700);
 }
 
@@ -147,4 +159,25 @@ function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
     status, headers: { "content-type": "application/json; charset=utf-8" },
   });
+}
+
+async function takeQuota(env) {
+  const max = Number(env.DAILY_LIMIT || 40);
+  const stub = env.LIMITER.get(env.LIMITER.idFromName("global"));
+  const r = await stub.fetch(`https://limiter/take?max=${max}`);
+  return r.json();
+}
+
+// Günlük sayaç: tek bir Durable Object, gün anahtarıyla sayar (UTC).
+export class DailyLimiter {
+  constructor(state) { this.state = state; }
+  async fetch(req) {
+    const max = Number(new URL(req.url).searchParams.get("max") || 40);
+    const day = new Date().toISOString().slice(0, 10);
+    const key = "count:" + day;
+    const n = (await this.state.storage.get(key)) || 0;
+    if (n >= max) return Response.json({ ok: false, used: n, max });
+    await this.state.storage.put(key, n + 1);
+    return Response.json({ ok: true, used: n + 1, max });
+  }
 }
