@@ -11,7 +11,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import kotlin.math.abs
 
-/** Sağ üstte duran, sürüklenebilir kontrol baloncuğu. */
+/** Sağ üstte duran, sürüklenebilir örümcek ağı kontrol düğmesi. */
 class Bubble(private val ctx: Context, private val onTap: () -> Unit) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
@@ -31,13 +31,13 @@ class Bubble(private val ctx: Context, private val onTap: () -> Unit) {
 
     @SuppressLint("ClickableViewAccessibility")
     private val view = TextView(ctx).apply {
-        text = "🛡️"
+        text = "🕸️"
         textSize = 24f
         gravity = Gravity.CENTER
         elevation = ctx.dp(6).toFloat()
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(0xFF1565C0.toInt())
+            setColor(0xFF212121.toInt())
         }
         contentDescription = "Bu ürünü kontrol et"
         var startX = 0; var startY = 0; var downX = 0f; var downY = 0f; var moved = false
