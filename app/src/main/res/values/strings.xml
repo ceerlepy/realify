@@ -93,7 +93,7 @@
     <string name="link_button">Check</string>
     <string name="link_tip">Most accurate: copy the listing link, then tap 🕸️ Web, or use Share → Realify.</string>
     <string name="link_checking">Checking listing…</string>
-    <string name="link_checking_text">Reading the listing and the seller's own page, then searching reviews.</string>
+    <string name="link_checking_text">Reading the listing and the seller\'s own page, then searching reviews.</string>
     <string name="link_unsupported">This isn\'t a supported listing link. Supported: Etsy, Amazon, Temu, AliExpress, SHEIN, eBay, Trendyol.</string>
     <string name="close">Close</string>
     <string name="how4_title">Most accurate: use the link</string>
