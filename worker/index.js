@@ -226,6 +226,11 @@ function worst(list) {
   return list.reduce((a, b) => (SEVERITY[b] > SEVERITY[a] ? b : a), "belirsiz");
 }
 
+function clean(v) {
+  const s = String(v ?? "").trim();
+  return /^(empty|none|null|n\/a|unknown|-|bilinmiyor|yok)$/i.test(s) ? "" : s;
+}
+
 function normKey(s) {
   return String(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
 }
@@ -264,10 +269,10 @@ Return JSON: {"product": "short product name", "brand": "brand or empty", "selle
 Use empty strings when unknown. Do not invent.` },
   ], 200);
   return {
-    product: String(out.product || "").slice(0, 120),
-    brand: String(out.brand || "").slice(0, 60),
-    seller: String(out.seller || "").slice(0, 80),
-    price: String(out.price || "").slice(0, 30),
+    product: clean(out.product).slice(0, 120),
+    brand: clean(out.brand).slice(0, 60),
+    seller: clean(out.seller).slice(0, 80),
+    price: clean(out.price).slice(0, 30),
   };
 }
 
@@ -455,7 +460,8 @@ Kurallar:
     Sadece yüksek puana bakarak "guvenilir" DEME; satıcının yorumlarına ulaşılamadıysa en fazla "belirsiz".
 - Ekrandaki diğer sinyaller destekleyicidir: yeni mağaza, çok az satış, markalı ürünün piyasanın çok altında fiyatı → şüphe artırır.
 - B'de veya D'de platformun kendi mağaza/yorum sayfası (ör. etsy.com/shop/.../reviews) varsa bunlar bu satıcının GERÇEK müşteri yorumlarıdır; en güçlü kanıt budur.
-- "belirsiz"i sadece ne ekranda ne kaynaklarda anlamlı bir sinyal yoksa kullan.
+- BİLGİ YETERSİZLİĞİ "supheli" DEĞİLDİR. "Yeterli bilgi yok" diyorsan o katman "belirsiz" olur. "supheli" için somut bir olumsuz sinyal yaz (hangi şikayet, hangi ekran bilgisi, hangi site verisi).
+- E'de site "guvenilir" ise (eski alan adı, Radar'da popüler, iyi Trustpilot) sıradan / karışık yorumlar o site veya satıcı için "supheli" sebebi değildir; ancak çok sayıda ciddi şikayet (gelmeyen sipariş, iade yok, dolandırıcılık) "supheli" yapar.
 - headline, summary, note ve reasons alanlarını ${L} yaz. verdict değerleri ve etiketler aşağıdaki gibi kalır.
 
 Her katmanı AYRI değerlendir:
@@ -786,7 +792,7 @@ async function isSame(env, meter, model, a, b) {
 // Dropshipping: ürün adıyla AliExpress'te ara; görsellerden biri İKİ modelce de "aynı ürün" denirse eşleşme var.
 // (Test: tek model benzer ama farklı modelleri "aynı" sanabiliyor; iki modelin anlaşması şart.)
 async function dropship(env, meter, ent, screen) {
-  const q = `${ent.brand ? ent.brand + " " : ""}${ent.product}`.slice(0, 120);
+  const q = String(ent.product).slice(0, 120);   // marka alanı bazen satıcı adı oluyor; sadece ürün adı
   const body = { query: q, search_depth: "basic", max_results: 5, include_domains: ["aliexpress.com"], include_images: true };
   const r = await fetch("https://api.tavily.com/search", { method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${env.TAVILY_API_KEY}` }, body: JSON.stringify(body) });
