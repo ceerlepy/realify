@@ -20,4 +20,4 @@ jobs:
         env:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
         run: |
-          node scripts/probe4.mjs ${{ inputs.shops }}
+          node scripts/probe5.mjs ${{ inputs.shops }}
