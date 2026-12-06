@@ -1,7 +1,7 @@
 // Etsy satıcı yorum sayfası Tavily extract ile okunabiliyor mu (basic ve advanced)
 const TAV = process.env.TAVILY_API_KEY;
-const urls = ["https://www.etsy.com/shop/NobleTalisman/reviews", "https://www.etsy.com/shop/NobleTalisman?ref=shop_sugg#reviews"];
-for (const depth of ["basic", "advanced"]) {
+const urls = ["https://www.etsy.com/shop/NobleTalisman/reviews", "https://www.etsy.com/shop/NobleTalisman/reviews?page=2"];
+for (const depth of ["basic", "basic", "basic"]) {
   const r = await fetch("https://api.tavily.com/extract", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${TAV}` },
     body: JSON.stringify({ urls, extract_depth: depth }) });
   const j = await r.json().catch(() => ({}));
