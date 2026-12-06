@@ -7,6 +7,17 @@ const REVIEW_DOMAINS = [
   "sikayetvar.com", "reviews.io", "bbb.org",
 ];
 
+// Satıcının kendi mağaza/yorum sayfası platformun sitesinde durur; ilk arama oraya
+const PLATFORM_DOMAINS = {
+  Etsy: ["etsy.com"],
+  Amazon: ["amazon.com", "amazon.co.uk", "amazon.de", "amazon.com.tr"],
+  Temu: ["temu.com"],
+  AliExpress: ["aliexpress.com"],
+  SHEIN: ["shein.com"],
+  eBay: ["ebay.com", "ebay.co.uk"],
+  Trendyol: ["trendyol.com"],
+};
+
 // Workers AI fiyatları (neuron / 1M token) — developers.cloudflare.com/workers-ai/platform/pricing
 const NEURON_RATES = {
   "@cf/meta/llama-3.1-8b-instruct-fp8-fast": [4119, 34868],
@@ -54,12 +65,15 @@ export default {
       }
 
       // 2) Tavily ile ara (2 basic arama = 2 kredi)
-      const who = [ent.seller, ent.brand].filter(Boolean).join(" ");
-      const q1 = `${ent.seller ? `"${ent.seller}"` : (who || ent.product)} ${app} reviews scam fake complaints`.trim();
-      const q2 = `${ent.product} ${who}`.trim();
+      //  a) Platformun kendi sitesinde satıcının mağaza / yorum sayfası (ör. etsy.com/shop/X/reviews)
+      //  b) Bağımsız yorum ve şikayet sitelerinde satıcı (yoksa marka/ürün)
+      const subject = ent.seller || ent.brand || ent.product;
+      const platformDomains = PLATFORM_DOMAINS[app] || null;
+      const qShop = ent.seller ? `${ent.seller} shop reviews` : `${ent.product} ${ent.brand} reviews`.trim();
+      const qRep = `"${subject}" reviews scam fake complaints`;
       const [r1, r2] = await Promise.all([
-        tavily(env, meter, q1, null),
-        tavily(env, meter, q2, REVIEW_DOMAINS),
+        tavily(env, meter, qShop, platformDomains),
+        tavily(env, meter, qRep, REVIEW_DOMAINS),
       ]);
       const seen = new Set();
       const hits = [...r1, ...r2].filter(h => h.url && !seen.has(h.url) && seen.add(h.url)).slice(0, 10);
@@ -94,7 +108,9 @@ export default {
         .filter(u => byUrl.has(u))
         .map(u => ({ title: byUrl.get(u).title || u, url: u, aboutSeller: !!byUrl.get(u).aboutSeller }));
       if (sources.length === 0) {
-        sources = sellerHits.slice(0, 5).map(h => ({ title: h.title || h.url, url: h.url, aboutSeller: true }));
+        // Model kaynak seçmediyse bulunanları göster: önce satıcıyla ilgili olanlar, sonra genel
+        sources = [...sellerHits, ...otherHits].slice(0, 6)
+          .map(h => ({ title: h.title || h.url, url: h.url, aboutSeller: !!h.aboutSeller }));
       }
 
       // Genel karar: ürün ve satıcı katmanlarının en kötüsü (platform ayrı gösterilir)
@@ -209,8 +225,10 @@ Kurallar:
 - Piyasa değeri, fiyat, puan veya sayı UYDURMA. Sadece ekranda veya kaynakta açıkça yazanı kullan. OCR'daki sayılar bozuk olabilir; emin değilsen kullanma.
 - Düşük fiyat tek başına "riskli" sebebi değildir; en fazla "supheli".
 - "riskli" demek için somut kanıt gerekir (ör. ekrandaki yorumlarda sahte/gelmedi şikayeti, çok düşük puan, B'de dolandırıcılık şikayeti).
-- Ekranda iyi puan, çok satış, olumlu yorumlar varsa bunları da hesaba kat.
-- Yeterli kanıt yoksa "belirsiz" de. Belirsiz demek yanlış alarm vermekten iyidir.
+- Ekrandaki sinyalleri MUTLAKA kullan: mağaza puanı, yorum sayısı, satış sayısı, "Star Seller" gibi rozetler, mağazanın ne zamandır açık olduğu, görünen yorumlar.
+  Ör. yüksek puan + çok sayıda yorum/satış → satıcı için "guvenilir"; çok az satış + yeni mağaza + markalı ürün çok ucuz → "supheli".
+- B'de platformun kendi mağaza/yorum sayfası (ör. etsy.com/shop/...) varsa bu satıcının GERÇEK müşteri yorumlarıdır; en güçlü kanıt budur.
+- "belirsiz"i sadece ne ekranda ne kaynaklarda anlamlı bir sinyal yoksa kullan.
 - headline, summary, note ve reasons alanlarını ${L} yaz. verdict değerleri ve etiketler aşağıdaki gibi kalır.
 
 Her katmanı AYRI değerlendir:
