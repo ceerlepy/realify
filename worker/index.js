@@ -38,6 +38,10 @@ export default {
       if (!env.APP_TOKEN || req.headers.get("authorization") !== `Bearer ${env.APP_TOKEN}`) return json({ error: "unauthorized" }, 401);
       return json(await probeVision(env, await req.json()));
     }
+    if (req.method === "POST" && url.pathname === "/probe/compare") {
+      if (!env.APP_TOKEN || req.headers.get("authorization") !== `Bearer ${env.APP_TOKEN}`) return json({ error: "unauthorized" }, 401);
+      return json(await probeCompare(env, await req.json()));
+    }
     if (req.method !== "POST" || url.pathname !== "/check") return json({ error: "not found" }, 404);
 
     const auth = req.headers.get("authorization") || "";
@@ -526,6 +530,36 @@ async function probeVision(env, body) {
       } catch (e) {
         out.push({ label: img.label, model, error: String(e.message || e).slice(0, 220) });
       }
+    }
+  }
+  return { results: out };
+}
+
+// ---- GEÇİCİ: iki ürün fotoğrafı aynı ürün mü? ----
+async function toDataUri(u) {
+  const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 RealifyProbe" } });
+  if (!r.ok) throw new Error(`fetch ${r.status} ${u.slice(0, 80)}`);
+  const buf = new Uint8Array(await r.arrayBuffer());
+  let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return `data:${r.headers.get("content-type") || "image/jpeg"};base64,${btoa(bin)}`;
+}
+async function probeCompare(env, body) {
+  const prompt = "Image 1 and Image 2 are product photos from two different shops. Is it the SAME physical product " +
+    "(same model/design, possibly different photo, angle, background or watermark) or a DIFFERENT product? " +
+    "Ignore shop branding and text overlays. Reply ONLY JSON: {\"same\": true|false, \"confidence\": 0-100, \"reason\": \"short\"}";
+  const out = [];
+  for (const p of body.pairs || []) {
+    let a, b;
+    try { a = await toDataUri(p.a); b = await toDataUri(p.b); } catch (e) { out.push({ label: p.label, error: e.message }); continue; }
+    for (const model of body.models || []) {
+      try {
+        const res = await env.AI.run(model, { messages: [{ role: "user", content: [
+          { type: "text", text: prompt },
+          { type: "text", text: "Image 1:" }, { type: "image_url", image_url: { url: a } },
+          { type: "text", text: "Image 2:" }, { type: "image_url", image_url: { url: b } },
+        ] }], max_tokens: 150, temperature: 0 });
+        out.push({ label: p.label, model, neurons: res.usage?.neurons, answer: String(res.response ?? JSON.stringify(res)).slice(0, 220) });
+      } catch (e) { out.push({ label: p.label, model, error: String(e.message || e).slice(0, 220) }); }
     }
   }
   return { results: out };
