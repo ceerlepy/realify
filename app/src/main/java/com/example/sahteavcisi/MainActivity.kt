@@ -81,10 +81,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); tick++ }
 
-    override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, g: IntArray) {
-        super.onRequestPermissionsResult(rc, p, g); tick++
-    }
-
     private data class Step(val title: String, val hint: String, val ok: Boolean, val optional: Boolean, val action: () -> Unit)
 
     private fun steps(): List<Step> {
