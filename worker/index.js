@@ -124,7 +124,14 @@ export default {
 
       // Satıcının adı GERÇEKTEN geçen sonuçları ayır (isim benzerliği / platform geneli karışmasın)
       const sellerKey = normKey(ent.seller);
-      for (const h of hits) h.aboutSeller = sellerKey.length >= 4 && normKey(`${h.title} ${h.url} ${h.content}`).includes(sellerKey);
+      for (const h of hits) {
+        const all = normKey(`${h.title} ${h.url} ${h.content}`);
+        h.aboutSeller = sellerKey.length >= 4 && all.includes(sellerKey);
+        // Platform dışı sayfada aynı ad başka bir şey olabilir (ör. oyundaki eşya adı): platform adı da geçmeli
+        if (h.aboutSeller && platformDomains && !platformDomains.some(d => h.url.includes(d))) {
+          h.aboutSeller = all.includes(normKey(app));
+        }
+      }
       const sellerHits = hits.filter(h => h.aboutSeller);
       const otherHits = hits.filter(h => !h.aboutSeller);
 
@@ -340,7 +347,8 @@ function sellerUrlsFromListing(app, host, raw) {
 function shopReviewUrls(app, seller) {
   const name = String(seller || "").trim();
   if (app === "Etsy" && /^[A-Za-z0-9]{3,30}$/.test(name)) {
-    return [`https://www.etsy.com/shop/${name}/reviews`, `https://www.etsy.com/shop/${name}/reviews?page=2`];
+    // Test: ?page=2 Tavily'de hep "Failed to fetch url"; ilk sayfa düzenli okunuyor
+    return [`https://www.etsy.com/shop/${name}/reviews`];
   }
   if (app === "eBay" && /^[A-Za-z0-9._-]{3,64}$/.test(name)) {
     return [`https://www.ebay.com/fdbk/feedback_profile/${encodeURIComponent(name.toLowerCase())}`];
@@ -360,24 +368,33 @@ function listingSlice(raw, max = 3500) {
   return String(raw || "").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
-async function tavilyExtract(env, meter, urls, mode = "reviews") {
+async function tavilyExtract(env, meter, urls, mode = "reviews", depth = "basic") {
   try {
     const r = await fetch("https://api.tavily.com/extract", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${env.TAVILY_API_KEY}` },
-      body: JSON.stringify({ urls, extract_depth: "basic" }),
+      body: JSON.stringify({ urls, extract_depth: depth }),
     });
     meter.extractTried += urls.length;
-    if (!r.ok) return [];
+    meter.extractLog = (meter.extractLog || []).concat(`${depth}:${r.status}`);
+    if (!r.ok) {
+      console.log(JSON.stringify({ event: "extract_http", status: r.status, body: (await r.text()).slice(0, 300), urls }));
+      return [];
+    }
     const d = await r.json();
     const ok = (d.results || []).filter(x => x.raw_content);
+    meter.extractLog.push(`ok${ok.length}/fail${(d.failed_results || []).length}`);
+    if (!ok.length) console.log(JSON.stringify({ event: "extract_empty", failed: d.failed_results, urls }));
+    // Okunamadıysa (site o an engelledi) bir kez "advanced" ile dene; başarısız extract ücretlendirilmiyor
+    if (!ok.length && depth === "basic" && mode === "reviews") return tavilyExtract(env, meter, urls, mode, "advanced");
     meter.extractOk += ok.length;
     return ok.map(x => ({
       url: x.url, title: x.title || x.url,
       text: mode === "listing" ? listingSlice(x.raw_content) : reviewSlice(x.raw_content),
       raw: String(x.raw_content).slice(0, 200000),
     }));
-  } catch {
+  } catch (e) {
+    meter.extractLog = (meter.extractLog || []).concat(`err:${e.message}`.slice(0, 60));
     return [];   // okunamazsa arama sonuçlarıyla devam
   }
 }
@@ -546,6 +563,7 @@ function finishMeter(m, started, lim, extra = {}) {
     // Tavily: basic arama 1 kredi; her 5 başarılı sayfa çıkarımı 1 kredi
     tavilyCredits: Math.round((m.tavilyQueries + m.extractOk / 5) * 10) / 10,
     visionCalls: m.visionCalls || 0,
+    extractLog: (m.extractLog || []).join(" "),
     checksToday: lim.used, dailyLimit: lim.max,
     ms: Date.now() - started,
     ...extra,
