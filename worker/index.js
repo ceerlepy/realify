@@ -302,7 +302,7 @@ function json(obj, status = 200) {
 }
 
 async function takeQuota(env) {
-  const max = Number(env.DAILY_LIMIT || 40);
+  const max = Number(env.DAILY_LIMIT || 15);
   const stub = env.LIMITER.get(env.LIMITER.idFromName("global"));
   const r = await stub.fetch(`https://limiter/take?max=${max}`);
   return r.json();
