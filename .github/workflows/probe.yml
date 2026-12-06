@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       shops:
-        description: "Etsy shop names, space separated"
+        description: "Arguments for the probe script"
         required: true
-        default: "CaitlynMinimalist GrandBazaarExclusive"
+        default: "ABC"
 
 jobs:
   probe:
@@ -19,5 +19,8 @@ jobs:
       - name: Probe
         env:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          REALIFY_APP_TOKEN: ${{ secrets.REALIFY_APP_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          node scripts/probe5.mjs ${{ inputs.shops }}
+          node scripts/probe6.mjs ${{ inputs.shops }}

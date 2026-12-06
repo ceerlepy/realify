@@ -33,6 +33,11 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname === "/health") return json({ ok: true });
+    if (req.method === "POST" && url.pathname === "/probe/vision") {
+      // GEÇİCİ TEST: görsel modellerin yapay zekâ görselini ayırt edip edemediğini ölçer (token korumalı)
+      if (!env.APP_TOKEN || req.headers.get("authorization") !== `Bearer ${env.APP_TOKEN}`) return json({ error: "unauthorized" }, 401);
+      return json(await probeVision(env, await req.json()));
+    }
     if (req.method !== "POST" || url.pathname !== "/check") return json({ error: "not found" }, 404);
 
     const auth = req.headers.get("authorization") || "";
@@ -495,4 +500,33 @@ export class DailyLimiter {
     await this.state.storage.put(key, n + 1);
     return Response.json({ ok: true, used: n + 1, max });
   }
+}
+
+// ---- GEÇİCİ: görsel model testi ----
+async function probeVision(env, body) {
+  const prompt = 'Is this image AI-generated (synthetic, e.g. Midjourney/Stable Diffusion/DALL-E) or a real camera photograph? ' +
+    'Look for AI artifacts: impossible details, melted text, too-perfect lighting, inconsistent shadows, unnatural textures. ' +
+    'Reply ONLY JSON: {"ai": true|false, "confidence": 0-100, "reason": "short"}';
+  const out = [];
+  for (const img of body.images || []) {
+    const r = await fetch(img.url, { headers: { "user-agent": "RealifyProbe/0.1 (test)" } });
+    if (!r.ok) { out.push({ url: img.url, label: img.label, error: `fetch ${r.status}` }); continue; }
+    const buf = new Uint8Array(await r.arrayBuffer());
+    let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    const dataUri = `data:${r.headers.get("content-type") || "image/jpeg"};base64,${btoa(bin)}`;
+    for (const model of body.models || []) {
+      const t0 = Date.now();
+      try {
+        const res = await env.AI.run(model, {
+          messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: dataUri } }] }],
+          max_tokens: 150, temperature: 0,
+        });
+        const text = typeof res === "string" ? res : (res.response ?? JSON.stringify(res));
+        out.push({ label: img.label, model, ms: Date.now() - t0, usage: res.usage || null, answer: String(typeof text === "string" ? text : JSON.stringify(text)).slice(0, 220) });
+      } catch (e) {
+        out.push({ label: img.label, model, error: String(e.message || e).slice(0, 220) });
+      }
+    }
+  }
+  return { results: out };
 }
