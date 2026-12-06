@@ -34,17 +34,27 @@ if (which.includes("A")) {
 
 if (which.includes("B")) {
   console.log("\n######## B) SAHTE SITE SINYALLERI");
-  const domains = ["riotbold.com", "howa.shop", "zapthyra.com", "gymshark.com", "allbirds.com"];
+  const domains = ["riotbold.com", "howa.shop", "zapthyra.com", "dottyservices.online", "gymshark.com", "allbirds.com"];
   for (const d of domains) {
     console.log(`\n=== ${d}`);
-    // RDAP: domain kayıt tarihi (ücretsiz, resmi)
+    // RDAP: IANA bootstrap ile alan adının resmi kayıt sunucusu, oradan kayıt tarihi (ücretsiz)
     try {
-      const r = await fetch(`https://rdap.org/domain/${d}`, { redirect: "follow" });
+      globalThis.__boot ??= await (await fetch("https://data.iana.org/rdap/dns.json")).json();
+      const tld = d.split(".").pop();
+      const base = __boot.services.find(([tlds]) => tlds.includes(tld))?.[1]?.[0];
+      const r = await fetch(`${base.replace(/\/$/, "")}/domain/${d}`, { headers: { accept: "application/rdap+json" } });
       const j = await r.json();
       const reg = (j.events || []).find(e => e.eventAction === "registration")?.eventDate;
       const days = reg ? Math.round((Date.now() - Date.parse(reg)) / 864e5) : null;
-      console.log(`  RDAP: kayit=${reg || "?"} yas=${days ?? "?"} gun registrar=${clip(j.entities?.find(e => (e.roles || []).includes("registrar"))?.vcardArray?.[1]?.find(v => v[0] === "fn")?.[3], 40)}`);
+      console.log(`  RDAP(${base}): kayit=${reg || "?"} yas=${days ?? "?"} gun`);
     } catch (e) { console.log(`  RDAP hata: ${e.message}`); }
+    // Cloudflare Radar: alan adının popülerlik sırası (ücretsiz, mevcut token ile)
+    if (CF) {
+      const rr = await fetch(`https://api.cloudflare.com/client/v4/radar/ranking/domain/${d}`, { headers: { authorization: `Bearer ${CF}` } });
+      const rj = await rr.json().catch(() => ({}));
+      console.log(`  RADAR: ${JSON.stringify(rj.result?.details_0 || rj.errors || null)}`);
+    }
+    if (which.includes("R")) continue;   // sadece RDAP + Radar
     // Dış şikayetler
     const s = await tav("search", { query: `"${d}" reviews scam`, search_depth: "basic", max_results: 5,
       include_domains: ["trustpilot.com", "scamadviser.com", "reddit.com", "sitejabber.com"] });
