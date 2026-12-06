@@ -558,7 +558,8 @@ async function probeCompare(env, body) {
           { type: "text", text: "Image 1:" }, { type: "image_url", image_url: { url: a } },
           { type: "text", text: "Image 2:" }, { type: "image_url", image_url: { url: b } },
         ] }], max_tokens: 150, temperature: 0 });
-        out.push({ label: p.label, model, neurons: res.usage?.neurons, answer: String(res.response ?? JSON.stringify(res)).slice(0, 220) });
+        const ans = typeof res.response === "string" ? res.response : JSON.stringify(res.response ?? res);
+        out.push({ label: p.label, model, neurons: res.usage?.neurons, answer: ans.slice(0, 220) });
       } catch (e) { out.push({ label: p.label, model, error: String(e.message || e).slice(0, 220) }); }
     }
   }
