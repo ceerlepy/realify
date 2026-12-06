@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -112,7 +114,12 @@ class CaptureService : Service() {
             val link = AppState.clipLink.also { AppState.clipLink = null }
             if (text.isBlank() && link == null) throw IllegalStateException(getString(R.string.err_no_text))
             val app = TARGET_APPS[AppState.lastTarget] ?: getString(R.string.unknown_app)
-            val result = Analyzer.analyze(this@CaptureService, app, text, link)
+            // Boş ekran (arama, ana sayfa...): sunucuya gitme, günlük hak harcanmasın
+            if (link == null && !ProductGuard.looksLikeProduct(text)) {
+                Notifs.info(this@CaptureService, getString(R.string.n_no_product), getString(R.string.n_no_product_text))
+                return@launch
+            }
+            val result = Analyzer.analyze(this@CaptureService, app, text, link, jpegDataUri(bmp))
                 .put("app", app).put("ts", System.currentTimeMillis())
             Notifs.result(this@CaptureService, result)
         } catch (e: Exception) {
@@ -121,6 +128,16 @@ class CaptureService : Service() {
             done()
         }
     }
+
+    /** Ekran görüntüsünü 540 px genişliğe küçültüp JPEG data URI yapar (~60-120 KB). */
+    private fun jpegDataUri(bmp: Bitmap): String? = runCatching {
+        val w = 540
+        val h = (bmp.height * w.toFloat() / bmp.width).toInt()
+        val small = Bitmap.createScaledBitmap(bmp, w, h, true)
+        val out = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 72, out)
+        "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }.getOrNull()
 
     private fun screenSize(): Pair<Int, Int> =
         if (Build.VERSION.SDK_INT >= 30) {

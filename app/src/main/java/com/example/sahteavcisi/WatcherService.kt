@@ -38,6 +38,7 @@ class WatcherService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var web: WebButton
     private var foregroundPkg: String? = null
+    private var foregroundCls: String? = null
 
     private val poll = object : Runnable {
         override fun run() {
@@ -74,9 +75,15 @@ class WatcherService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
 
     private fun check() {
-        latestResumedPackage()?.let { if (it != packageName) foregroundPkg = it }
+        latestResumed()?.let { (p, c) ->
+            if (p != packageName) {
+                foregroundPkg = p; foregroundCls = c
+                if (p in TARGET_APPS && c != null) ScreenLog.add(this, p, c)
+            }
+        }
         val pkg = foregroundPkg
-        if (AppState.busy || pkg !in TARGET_APPS) {
+        val screenOk = PRODUCT_SCREENS[pkg]?.let { re -> foregroundCls?.let { re.containsMatchIn(it) } ?: true } ?: true
+        if (AppState.busy || pkg !in TARGET_APPS || !screenOk) {
             web.hide()
         } else {
             AppState.lastTarget = pkg
@@ -84,18 +91,18 @@ class WatcherService : Service() {
         }
     }
 
-    /** Son 10 sn içinde ön plana gelen son activity'nin paketi; olay yoksa null. */
-    private fun latestResumedPackage(): String? {
+    /** Son 10 sn içinde ön plana gelen son activity'nin paketi ve ekran (sınıf) adı; olay yoksa null. */
+    private fun latestResumed(): Pair<String, String?>? {
         val usm = getSystemService(UsageStatsManager::class.java)
         val end = System.currentTimeMillis()
         val events = usm.queryEvents(end - 10_000, end)
         val e = UsageEvents.Event()
-        var pkg: String? = null
+        var last: Pair<String, String?>? = null
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
-            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) pkg = e.packageName
+            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) last = e.packageName to e.className
         }
-        return pkg
+        return last
     }
 
     private fun onWebTap() {

@@ -164,6 +164,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Tanı: hedef uygulamalarda görülen ekran adları (🕸️ Web'i sadece ürün ekranında göstermek için)
+            item { SectionTitle(stringResource(R.string.section_diag)) }
+            item { Diag() }
+
             item { SectionTitle(stringResource(R.string.section_how)) }
             item {
                 Card {
@@ -179,6 +183,31 @@ class MainActivity : ComponentActivity() {
                     color = Muted, fontSize = 11.sp, lineHeight = 15.sp,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 28.dp),
                 )
+            }
+        }
+    }
+
+    @Composable
+    private fun Diag() {
+        var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(ScreenLog.list(this@MainActivity)) }
+        Card {
+            Text(stringResource(R.string.diag_text), color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(8.dp))
+            if (shown.isEmpty()) {
+                Text(stringResource(R.string.diag_empty), color = Ink, fontSize = 13.sp)
+            } else {
+                shown.take(15).forEach { Text(it, color = Ink, fontSize = 12.sp, lineHeight = 16.sp) }
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    androidx.compose.material3.TextButton(onClick = {
+                        val cm = getSystemService(android.content.ClipboardManager::class.java)
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("realify-screens", shown.joinToString("\n")))
+                        android.widget.Toast.makeText(this@MainActivity, getString(R.string.diag_copied), android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text(stringResource(R.string.diag_copy)) }
+                    androidx.compose.material3.TextButton(onClick = { ScreenLog.clear(this@MainActivity); shown = emptyList() }) {
+                        Text(stringResource(R.string.diag_clear))
+                    }
+                }
             }
         }
     }

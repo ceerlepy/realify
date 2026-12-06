@@ -14,7 +14,37 @@ val TARGET_APPS = mapOf(
     "com.zzkko" to "SHEIN",
     "com.ebay.mobile" to "eBay",
     "trendyol.com" to "Trendyol",
+    // Tarayıcı ve sosyal medya: reklamdan girilen bağımsız mağaza siteleri (sahte site kontrolü)
+    "com.android.chrome" to "Chrome",
+    "com.sec.android.app.sbrowser" to "Samsung Internet",
+    "org.mozilla.firefox" to "Firefox",
+    "com.instagram.android" to "Instagram",
+    "com.zhiliaoapp.musically" to "TikTok",
+    "com.ss.android.ugc.trill" to "TikTok",
+    "com.facebook.katana" to "Facebook",
 )
+
+/**
+ * Ürün ekranının adı (activity) biliniyorsa 🕸️ Web sadece orada görünür. Bilinmeyen uygulamada her ekranda görünür.
+ * Tanı modundaki ekran adlarıyla doldurulacak (uygulamalar sürüm sürüm değişebiliyor).
+ */
+val PRODUCT_SCREENS: Map<String, Regex> = emptyMap()
+
+/** Tanı: hedef uygulamalarda görülen ekran adları (son 40). */
+object ScreenLog {
+    private const val P = "screenlog"
+    fun add(ctx: Context, pkg: String, cls: String) {
+        val sp = ctx.getSharedPreferences(P, Context.MODE_PRIVATE)
+        val list = (sp.getString("l", "") ?: "").split("\n").filter { it.isNotBlank() }.toMutableList()
+        val e = "${TARGET_APPS[pkg] ?: pkg}: ${cls.removePrefix(pkg)}"
+        if (list.firstOrNull() == e) return
+        list.remove(e); list.add(0, e)
+        sp.edit().putString("l", list.take(40).joinToString("\n")).apply()
+    }
+    fun list(ctx: Context): List<String> =
+        (ctx.getSharedPreferences(P, Context.MODE_PRIVATE).getString("l", "") ?: "").split("\n").filter { it.isNotBlank() }
+    fun clear(ctx: Context) = ctx.getSharedPreferences(P, Context.MODE_PRIVATE).edit().clear().apply()
+}
 
 /** Servisler arası paylaşılan basit durum (tek process). */
 object AppState {

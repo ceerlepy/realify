@@ -87,21 +87,89 @@ class DetailActivity : ComponentActivity() {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
                 Hero(j)
 
+                // Link gerekiyorsa (ekranda site adresi / satıcı yok): kullanıcıyı Paylaş'a yönlendir
+                if (j.optJSONObject("meta")?.optBoolean("needLink") == true) {
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PaleBrand).padding(14.dp),
+                    ) {
+                        Text(stringResource(R.string.needlink_title), color = Brand, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(stringResource(R.string.needlink_text), color = Ink, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                }
+
                 SectionTitle(stringResource(R.string.section_listing))
                 Card {
                     InfoRow(stringResource(R.string.label_product), j.optString("product").ifBlank { "—" })
                     InfoRow(stringResource(R.string.label_seller), j.optString("seller").ifBlank { "—" })
+                    j.optString("price").takeIf { it.isNotBlank() }?.let { InfoRow(stringResource(R.string.label_price), it) }
+                    j.optString("domain").takeIf { it.isNotBlank() }?.let { InfoRow(stringResource(R.string.label_site), it) }
                     InfoRow(stringResource(R.string.label_app), j.optString("app").ifBlank { "—" })
                 }
 
                 j.optJSONObject("levels")?.let { lv ->
                     SectionTitle(stringResource(R.string.section_layers))
                     Card {
-                        val rows = listOf("urun" to stringResource(R.string.label_product), "satici" to stringResource(R.string.label_seller), "platform" to stringResource(R.string.label_platform))
+                        val rows = listOf(
+                            "site" to stringResource(R.string.label_site),
+                            "urun" to stringResource(R.string.label_product),
+                            "satici" to stringResource(R.string.label_seller),
+                            "kaynak" to stringResource(R.string.label_origin),
+                            "gorsel" to stringResource(R.string.label_images),
+                            "platform" to stringResource(R.string.label_platform),
+                        ).filter { lv.optJSONObject(it.first) != null }
                         rows.forEachIndexed { i, (k, name) ->
                             val o = lv.optJSONObject(k) ?: return@forEachIndexed
                             LevelRow(name, o.optString("verdict"), o.optString("note"))
                             if (i < rows.lastIndex) Line()
+                        }
+                    }
+                }
+
+                // Site kontrolünün ölçülmüş verileri
+                j.optJSONObject("checks")?.optJSONObject("site")?.let { s ->
+                    SectionTitle(stringResource(R.string.section_site))
+                    Card {
+                        InfoRow(stringResource(R.string.label_site), s.optString("domain"))
+                        InfoRow(stringResource(R.string.site_registered), s.optString("registered").takeIf { it.isNotBlank() && it != "null" } ?: "—")
+                        val b = s.optString("radarBucket")
+                        InfoRow("Radar", when {
+                            b.isBlank() || b == "null" -> "—"
+                            b.startsWith(">") -> stringResource(R.string.site_radar_out)
+                            else -> stringResource(R.string.site_radar_in, b)
+                        })
+                        val tp = s.optJSONObject("trustpilot")
+                        if (tp != null) {
+                            val url = tp.optString("url")
+                            Row(Modifier.fillMaxWidth().clickable { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }) {
+                                InfoRow("Trustpilot", if (tp.isNull("score")) stringResource(R.string.site_tp_open) else "${tp.optDouble("score")}/5 ↗")
+                            }
+                        } else InfoRow("Trustpilot", stringResource(R.string.site_tp_none))
+                        s.optJSONObject("scan")?.let { sc ->
+                            InfoRow("URL Scanner", when {
+                                sc.optBoolean("malicious") -> stringResource(R.string.site_scan_bad)
+                                sc.optBoolean("scanned") -> stringResource(R.string.site_scan_ok)
+                                else -> stringResource(R.string.site_scan_pending)
+                            })
+                        }
+                    }
+                }
+
+                // Dropshipping eşleşmesi: AliExpress'teki aynı ürün
+                j.optJSONObject("checks")?.optJSONObject("origin")?.takeIf { it.optBoolean("match") }?.let { o ->
+                    SectionTitle(stringResource(R.string.section_origin))
+                    Card {
+                        Text(stringResource(R.string.origin_text), color = Ink, fontSize = 14.sp, lineHeight = 19.sp)
+                        o.optString("priceText").takeIf { it.isNotBlank() }?.let {
+                            InfoRow("AliExpress", stringResource(R.string.origin_from, it.removeSuffix("+")))
+                        }
+                        val url = o.optString("url")
+                        if (url.isNotBlank()) {
+                            Text(
+                                stringResource(R.string.origin_open), color = Brand, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                modifier = Modifier.padding(top = 6.dp).clickable { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                            )
                         }
                     }
                 }
@@ -141,6 +209,8 @@ class DetailActivity : ComponentActivity() {
                         Meta("Workers AI", stringResource(R.string.tech_neurons, "%.0f".format(neurons)) + (if (m.optBoolean("neuronsEstimated")) stringResource(R.string.tech_estimated) else ""))
                         Meta("Tavily", stringResource(R.string.tech_tavily_val, m.optInt("tavilyQueries"), m.optInt("tavilyResults"), m.optInt("pagesRead")))
                         Meta(stringResource(R.string.tech_seller_sources), "${m.optInt("sellerSources")}")
+                        Meta(stringResource(R.string.tech_vision), "${m.optInt("visionCalls")}")
+                        if (m.optBoolean("siteCached")) Meta(stringResource(R.string.tech_cache), stringResource(R.string.tech_cache_val))
                         Meta(stringResource(R.string.tech_today), stringResource(R.string.tech_today_val, m.optInt("checksToday"), m.optInt("dailyLimit")))
                         Meta(stringResource(R.string.tech_time), stringResource(R.string.tech_time_val, "%.1f".format(m.optLong("ms") / 1000.0)))
                     }

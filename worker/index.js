@@ -150,7 +150,7 @@ export default {
       const [siteRes, drop, aiSig] = await Promise.all([siteP, dropP, aiP]);
       const extraEvidence = [
         siteRes ? `SİTE (${site}): ${siteRes.note}` : "",
-        drop && drop.match ? `DROPSHIPPING: ekrandaki ürünün görseli AliExpress'teki bir ilanla iki ayrı görsel modelce AYNI ürün olarak eşleşti.${drop.priceText ? " AliExpress arama sonuçlarındaki fiyatlar: " + drop.priceText + "." : ""}` : "",
+        drop && drop.match ? `DROPSHIPPING: ekrandaki ürünün görseli AliExpress'teki bir ilanla iki ayrı görsel modelce AYNI ürün olarak eşleşti.${drop.priceText ? " AliExpress arama sonuçlarında en düşük fiyat: " + drop.priceText + " (farklı varyantlar olabilir)." : ""}` : "",
       ].filter(Boolean).join("\n");
       const v = await judge(env, meter, app, ent, sellerHits, otherHits, evidenceText, lang, pages, extraEvidence);
 
@@ -184,6 +184,12 @@ export default {
       const checks = {};
       if (siteRes) {
         checks.site = siteRes;
+        // Eski, popüler, iyi puanlı sitede satıcıyı "şüpheli" yapmak için ciddi şikayet metni şart (model bazen genel yorumlardan şüphe üretiyor)
+        const serious = /scam|fraud|never (arrived|received|came)|no refund|refused (a )?refund|counterfeit|fake|stolen|dolandır|sahte|gelmedi|iade (yapılmadı|etmedi)/i;
+        const sellerText = [...sellerHits.map(h => h.content), ...pages.map(p => p.text)].join(" ");
+        if (siteRes.verdict === "guvenilir" && levels.satici.verdict === "supheli" && !serious.test(sellerText)) {
+          levels.satici = { verdict: "belirsiz", note: T.noSerious };
+        }
         levels.site = { verdict: siteRes.verdict, note: siteRes.note };
         delete levels.platform;   // bağımsız sitede "platform" sitenin kendisi; ayrı katman gereksiz
       }
@@ -387,8 +393,9 @@ const MSG = {
     noProductTitle: "Ekranda ürün bulunamadı",
     noProductText: "Ekrandan ürün veya satıcı bilgisi çıkarılamadı. Ürün sayfası açıkken tekrar dene.",
     noSellerSource: "Bu satıcının adının geçtiği bağımsız bir kaynak bulunamadı; değerlendirme yalnızca ekrandaki bilgilere dayanıyor.",
+    noSerious: "Bu satıcı hakkında ciddi bir şikayet (dolandırıcılık, gelmeyen sipariş, sahte ürün) bulunmadı.",
     needLinkText: "Ekranda sitenin adresi görünmüyor. Reklamdaki siteyi açıp 🕸️ Web'e bas ya da ⋯ → Paylaş → Realify ile linki gönder.",
-    dropMatch: (p, mine) => `Aynı ürün AliExpress'te satılıyor (iki görsel model aynı ürün dedi).${p ? " AliExpress fiyatları: " + p + "." : ""}${mine ? " Buradaki fiyat: " + mine + "." : ""} Dropshipping olabilir.`,
+    dropMatch: (p, mine) => `Aynı ürün AliExpress'te satılıyor (iki görsel model aynı ürün dedi).${p ? " AliExpress'te fiyatlar " + p.replace("+", "") + "'den başlıyor." : ""}${mine ? " Buradaki fiyat: " + mine + "." : ""} Dropshipping olabilir.`,
     dropNone: "AliExpress'te aynı ürün bulunamadı (benzerler aynı sayılmadı).",
     aiName: "Görselin dosya adı bir yapay zekâ aracını işaret ediyor (ör. ChatGPT). Fotoğraf gerçek ürün olmayabilir.",
     aiModel: "Ürün görselinde yapay zekâ izleri olabilir. Bu yardımcı bir sinyal, kesin değil.",
@@ -403,8 +410,9 @@ const MSG = {
     noProductTitle: "No product found on screen",
     noProductText: "Couldn't find product or seller details on the screen. Try again with the product page open.",
     noSellerSource: "No independent source naming this seller was found; the assessment relies only on what's on the screen.",
+    noSerious: "No serious complaints (scam, undelivered orders, counterfeit) were found about this seller.",
     needLinkText: "The site's address isn't visible. Open the advertised site and tap 🕸️ Web, or send the link with ⋯ → Share → Realify.",
-    dropMatch: (p, mine) => `The same product is sold on AliExpress (two image models agreed it's the same item).${p ? " AliExpress prices: " + p + "." : ""}${mine ? " Price here: " + mine + "." : ""} Possibly dropshipped.`,
+    dropMatch: (p, mine) => `The same product is sold on AliExpress (two image models agreed it's the same item).${p ? " AliExpress prices from " + p.replace("+", "") + "." : ""}${mine ? " Price here: " + mine + "." : ""} Possibly dropshipped.`,
     dropNone: "The same product wasn't found on AliExpress (similar items weren't counted as the same).",
     aiName: "The image's file name points to an AI tool (e.g. ChatGPT). The photo may not show a real product.",
     aiModel: "The product image may show signs of AI generation. This is a helper signal, not proof.",
@@ -808,7 +816,8 @@ async function dropship(env, meter, ent, screen) {
   }
   const cur = prices[0] && prices[0].c;
   const vs = prices.filter(p => p.c === cur).map(p => p.v).sort((a, b) => a - b);
-  const priceText = vs.length ? (vs[0] === vs[vs.length - 1] ? `${cur}${vs[0]}` : `${cur}${vs[0]}–${cur}${vs[vs.length - 1]}`) : "";
+  // Arama sonuçları farklı modelleri de içerir; en düşük fiyatı "…'den başlayan" olarak göster
+  const priceText = vs.length ? `${cur}${vs[0]}+` : "";
   for (const u of imgs) {
     let uri; try { uri = await toDataUri(u); } catch { continue; }
     if (!(await isSame(env, meter, VISION_A, screen, uri).catch(() => false))) continue;

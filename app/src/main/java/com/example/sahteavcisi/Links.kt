@@ -19,9 +19,14 @@ object Links {
 
     private val URL_RE = Regex("https?://[^\\s\"'<>]+")
 
-    /** Metindeki ilk desteklenen ilan linki (paylaşım metinleri "Şuna bak: https://..." gibi gelir). */
-    fun find(text: String?): String? =
-        URL_RE.findAll(text ?: "").map { it.value.trimEnd('.', ',', ')') }.firstOrNull { appFor(it) != null }
+    /**
+     * Metindeki link (paylaşım metinleri "Şuna bak: https://..." gibi gelir). Önce desteklenen platform linki,
+     * yoksa herhangi bir web sitesi linki (bağımsız mağazalar için sahte site kontrolü).
+     */
+    fun find(text: String?): String? {
+        val all = URL_RE.findAll(text ?: "").map { it.value.trimEnd('.', ',', ')') }.toList()
+        return all.firstOrNull { appFor(it) != null } ?: all.firstOrNull()
+    }
 
     fun appFor(url: String): String? {
         val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return null

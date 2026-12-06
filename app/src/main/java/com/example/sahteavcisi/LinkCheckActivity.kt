@@ -73,7 +73,7 @@ class LinkCheckActivity : ComponentActivity() {
     private fun run(url: String) {
         lifecycleScope.launch {
             try {
-                val app = Links.appFor(url) ?: getString(R.string.unknown_app)
+                val app = Links.appFor(url) ?: "Web"
                 val result = withContext(Dispatchers.IO) {
                     Analyzer.analyze(this@LinkCheckActivity, app, "", url)
                 }

@@ -50,11 +50,14 @@ object Notifs {
         val levels = json.optJSONObject("levels")
         fun lv(k: String) = levels?.optJSONObject(k)?.optString("verdict") ?: "belirsiz"
         val title = ctx.getString(when {
+            lv("site") == "riskli" -> R.string.n_site_risky
             lv("platform") == "riskli" -> R.string.n_platform_risky
             lv("satici") == "riskli" -> R.string.n_seller_risky
             lv("urun") == "riskli" -> R.string.n_product_risky
             lv("satici") == "supheli" -> R.string.n_seller_susp
             lv("urun") == "supheli" -> R.string.n_product_susp
+            lv("site") == "supheli" -> R.string.n_site_susp
+            lv("kaynak") == "supheli" -> R.string.n_dropship
             verdict == "riskli" -> R.string.n_product_risky
             verdict == "supheli" -> R.string.n_product_susp
             verdict == "guvenilir" -> R.string.n_clean
@@ -77,6 +80,20 @@ object Notifs {
             .setStyle(NotificationCompat.BigTextStyle().bigText(summary + "\n\n" + ctx.getString(R.string.n_tap_sources)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        ctx.getSystemService(NotificationManager::class.java)
+            .notify(System.currentTimeMillis().toInt(), n)
+    }
+
+    /** Bilgi bildirimi (ör. ekranda ürün yok) — hata değil, nötr renk. */
+    fun info(ctx: Context, title: String, msg: String) {
+        val n = NotificationCompat.Builder(ctx, CH_RESULT)
+            .setSmallIcon(R.drawable.ic_web)
+            .setColor(0xFF0A4FB8.toInt())
+            .setContentTitle(title)
+            .setContentText(msg)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(msg))
             .setAutoCancel(true)
             .build()
         ctx.getSystemService(NotificationManager::class.java)
