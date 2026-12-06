@@ -42,6 +42,10 @@ export default {
       if (!env.APP_TOKEN || req.headers.get("authorization") !== `Bearer ${env.APP_TOKEN}`) return json({ error: "unauthorized" }, 401);
       return json(await probeCompare(env, await req.json()));
     }
+    if (req.method === "POST" && url.pathname === "/probe/og") {
+      if (!env.APP_TOKEN || req.headers.get("authorization") !== `Bearer ${env.APP_TOKEN}`) return json({ error: "unauthorized" }, 401);
+      return json(await probeOg(env, await req.json()));
+    }
     if (req.method !== "POST" || url.pathname !== "/check") return json({ error: "not found" }, 404);
 
     const auth = req.headers.get("authorization") || "";
@@ -574,4 +578,31 @@ async function probeCompare(env, body) {
     }
   }
   return { results: out };
+}
+
+// GEÇİCİ TEST: linkten ilan görseli (og:image) Worker'dan alınabiliyor mu, ve o görsel gerçekten ürün mü
+async function probeOg(env, body) {
+  const UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+  const out = [];
+  for (const u of body.urls || []) {
+    const row = { url: u.slice(0, 120) };
+    try {
+      const r = await fetch(u, { headers: { "user-agent": UA, "accept": "text/html", "accept-language": "en-US,en;q=0.9" }, redirect: "follow" });
+      row.status = r.status;
+      const html = (await r.text()).slice(0, 600000);
+      row.bytes = html.length;
+      const meta = (prop) => { const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']+)`, "i")) || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${prop}["']`, "i")); return m ? m[1].replace(/&amp;/g, "&") : null; };
+      row.ogTitle = (meta("og:title") || (html.match(/<title>([^<]*)/i) || [])[1] || "").slice(0, 100);
+      row.ogImage = meta("og:image");
+      if (row.ogImage) {
+        const uri = await toDataUri(row.ogImage);
+        const res = await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", { messages: [{ role: "user", content: [
+          { type: "text", text: "Describe the main product in this image in one short sentence." },
+          { type: "image_url", image_url: { url: uri } }] }], max_tokens: 60, temperature: 0 });
+        row.imageIs = String(typeof res.response === "string" ? res.response : JSON.stringify(res.response)).slice(0, 160);
+      }
+    } catch (e) { row.error = e.message; }
+    out.push(row);
+  }
+  return out;
 }
