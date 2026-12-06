@@ -78,17 +78,22 @@ export default {
 
       // 2) Tavily ile ara (2 basic arama = 2 kredi)
       //  a) Platformun kendi sitesinde satıcının mağaza / yorum sayfası (ör. etsy.com/shop/X/reviews)
-      //  b) Bağımsız yorum ve şikayet sitelerinde satıcı (yoksa marka/ürün)
+      //  b) Aynı satıcının şikayetleri: platformda ve bağımsız yorum / şikayet sitelerinde
       const subject = ent.seller || ent.brand || ent.product;
       const platformDomains = PLATFORM_DOMAINS[app] || null;
+      // Test (Tavily, gerçek Etsy mağazaları): Tavily'nin döndürdüğü yorum parçası sorguya göre seçiliyor.
+      //  - Nötr sorgu satıcının yorum sayfalarını ve genel puanı getiriyor.
+      //  - Satıcı adı TIRNAK İÇİNDE + şikayet kelimeleri, aynı satıcının olumsuz yorumlarını öne çıkarıyor
+      //    (tırnaksız sorgu başka mağazalara kayıyordu).
       const qShop = ent.seller ? `${ent.seller} shop reviews` : `${ent.product} ${ent.brand} reviews`.trim();
-      const qRep = `"${subject}" reviews scam fake complaints`;
+      const qRep = `"${subject}" reviews disappointed not as pictured never arrived fake refund scam`;
+      const repDomains = platformDomains ? [...platformDomains, ...REVIEW_DOMAINS] : REVIEW_DOMAINS;
       // Satıcının yorum sayfası: önce ilan sayfasındaki satıcı linkinden (kesin), yoksa ekrandaki addan kur
       const fromListing = listing ? sellerUrlsFromListing(app, link.host, listing.raw) : [];
       const directUrls = fromListing.length ? fromListing : shopReviewUrls(app, ent.seller);
       const [r1, r2, direct] = await Promise.all([
         tavily(env, meter, qShop, platformDomains),
-        tavily(env, meter, qRep, REVIEW_DOMAINS),
+        tavily(env, meter, qRep, repDomains),
         directUrls.length ? tavilyExtract(env, meter, directUrls) : Promise.resolve([]),
       ]);
       const seen = new Set();
