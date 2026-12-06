@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.sahteavcisi"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
         buildConfigField("String", "API_URL", "\"https://realify-api.veyseltosun-vt.workers.dev\"")
         buildConfigField("String", "APP_TOKEN", "\"${System.getenv("REALIFY_APP_TOKEN") ?: ""}\"")
     }

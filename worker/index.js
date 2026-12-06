@@ -71,9 +71,12 @@ export default {
       const platformDomains = PLATFORM_DOMAINS[app] || null;
       const qShop = ent.seller ? `${ent.seller} shop reviews` : `${ent.product} ${ent.brand} reviews`.trim();
       const qRep = `"${subject}" reviews scam fake complaints`;
-      const [r1, r2] = await Promise.all([
+      // Etsy'de yorum sayfasının adresi sabit kalıpta: aramayı beklemeden doğrudan okuyoruz
+      const directUrls = shopReviewUrls(app, ent.seller);
+      const [r1, r2, direct] = await Promise.all([
         tavily(env, meter, qShop, platformDomains),
         tavily(env, meter, qRep, REVIEW_DOMAINS),
+        directUrls.length ? tavilyExtract(env, meter, directUrls) : Promise.resolve([]),
       ]);
       const seen = new Set();
       const hits = [...r1, ...r2].filter(h => h.url && !seen.has(h.url) && seen.add(h.url)).slice(0, 10);
@@ -84,15 +87,30 @@ export default {
       const sellerHits = hits.filter(h => h.aboutSeller);
       const otherHits = hits.filter(h => !h.aboutSeller);
 
+      // Satıcının mağaza / yorum sayfasının metni (gerçek müşteri yorumları)
+      let pages = direct;
+      if (pages.length === 0 && platformDomains) {
+        // Etsy dışı: arama platformda satıcının sayfasını bulduysa onu oku
+        const shopHit = sellerHits.find(h => platformDomains.some(d => h.url.includes(d)));
+        if (shopHit) pages = await tavilyExtract(env, meter, [shopHit.url]);
+      }
+      pages = pages.filter(p => p.text && (sellerKey.length < 4 || normKey(p.url + p.text.slice(0, 3000)).includes(sellerKey)));
+      for (const p of [...pages].reverse()) {   // unshift ile 1. sayfa en önde kalsın
+        if (!seen.has(p.url)) {
+          seen.add(p.url);
+          sellerHits.unshift({ title: p.title, url: p.url, content: "", aboutSeller: true });
+        }
+      }
+
       // 3) Karar (büyük model)
-      const v = await judge(env, meter, app, ent, sellerHits, otherHits, text, lang);
+      const v = await judge(env, meter, app, ent, sellerHits, otherHits, text, lang, pages);
 
       const levels = normLevels(v.levels);
       let reasons = Array.isArray(v.reasons) ? v.reasons.slice(0, 6).map(String) : [];
 
       // Kural: bu satıcıya özel dış kaynak yoksa satıcı "riskli" olamaz,
       // dış kaynağa dayanan satıcı gerekçeleri de atılır.
-      if (sellerHits.length === 0) {
+      if (sellerHits.length === 0 && pages.length === 0) {
         reasons = reasons.filter(r => !/^\s*\[(SELLER_SOURCE|Satıcıya dair kaynak)\]/i.test(r));
         if (levels.satici.verdict === "riskli") {
           // Modelin notu dış kaynağa dayanıyor olabilir; kanıt olmadığı için notu da değiştir.
@@ -178,6 +196,40 @@ Use empty strings when unknown. Do not invent.` },
   };
 }
 
+// Etsy mağaza adları boşluksuz, harf/rakam; yorum sayfası adresi sabit
+function shopReviewUrls(app, seller) {
+  const name = String(seller || "").trim();
+  if (app === "Etsy" && /^[A-Za-z0-9]{3,30}$/.test(name)) {
+    return [`https://www.etsy.com/shop/${name}/reviews`, `https://www.etsy.com/shop/${name}/reviews?page=2`];
+  }
+  return [];
+}
+
+// Sayfa metninden yorumların olduğu kısmı al (menü/altbilgi gürültüsünü azaltmak için)
+function reviewSlice(raw, max = 2500) {
+  const t = String(raw || "").replace(/\s+/g, " ").trim();
+  const i = t.search(/review|yorum|stars|out of 5/i);
+  return t.slice(Math.max(0, i - 200), Math.max(0, i - 200) + max);
+}
+
+async function tavilyExtract(env, meter, urls) {
+  try {
+    const r = await fetch("https://api.tavily.com/extract", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${env.TAVILY_API_KEY}` },
+      body: JSON.stringify({ urls, extract_depth: "basic" }),
+    });
+    meter.extractTried += urls.length;
+    if (!r.ok) return [];
+    const d = await r.json();
+    const ok = (d.results || []).filter(x => x.raw_content);
+    meter.extractOk += ok.length;
+    return ok.map(x => ({ url: x.url, title: x.title || x.url, text: reviewSlice(x.raw_content) }));
+  } catch {
+    return [];   // okunamazsa arama sonuçlarıyla devam
+  }
+}
+
 function fmtHits(hits) {
   return hits.map((h, i) =>
     `[${i + 1}] ${h.title}\nURL: ${h.url}\n${String(h.content || "").slice(0, 450)}`).join("\n\n");
@@ -198,7 +250,7 @@ const MSG = {
   },
 };
 
-async function judge(env, meter, app, ent, sellerHits, otherHits, screenText, lang) {
+async function judge(env, meter, app, ent, sellerHits, otherHits, screenText, lang, pages = []) {
   const L = lang === "tr" ? "Türkçe" : "İngilizce (English)";
   return llm(env, meter, env.MODEL_JUDGE || DEFAULT_JUDGE_MODEL, [
     { role: "system", content: "Sen tüketiciyi sahte ürün ve dolandırıcılığa karşı uyaran, temkinli ve dürüst bir asistansın. Sadece verilen kanıtlara dayanırsın, asla bilgi uydurmazsın. Cevabın SADECE JSON olur." },
@@ -216,12 +268,15 @@ ${String(screenText).slice(0, 2500)}
 B) SATICININ ADI GEÇEN DIŞ KAYNAKLAR (bu satıcıyla ilgili olabilir):
 ${sellerHits.length ? fmtHits(sellerHits) : "(yok — bu satıcının adının geçtiği hiçbir dış kaynak bulunamadı)"}
 
+D) SATICININ PLATFORMDAKİ MAĞAZA / YORUM SAYFASI (gerçek müşteri yorumları, en yeniler; en güçlü kanıt):
+${pages.length ? pages.map(p => `URL: ${p.url}\n${p.text}`).join("\n\n---\n\n") : "(okunamadı)"}
+
 C) DİĞER DIŞ KAYNAKLAR (satıcının adı GEÇMİYOR — platform geneli, benzer ürünler veya başka satıcılar):
 ${otherHits.length ? fmtHits(otherHits) : "(yok)"}
 
 Kurallar:
-- Satıcı hakkındaki dış kanıt SADECE B'den gelebilir. C'deki hiçbir şey bu satıcı için kanıt değildir.
-- B boşsa "satıcı hakkında şikayet var" GİBİ BİR CÜMLE KURMA.
+- Satıcı hakkındaki dış kanıt SADECE B ve D'den gelebilir. D'deki yorumlarda sahte ürün, gelmeyen sipariş, fotoğraftan farklı ürün şikayetleri var mı, oranı ne, genel puan kaç — bunlara bak. C'deki hiçbir şey bu satıcı için kanıt değildir.
+- B ve D boşsa "satıcı hakkında şikayet var" GİBİ BİR CÜMLE KURMA.
 - Piyasa değeri, fiyat, puan veya sayı UYDURMA. Sadece ekranda veya kaynakta açıkça yazanı kullan. OCR'daki sayılar bozuk olabilir; emin değilsen kullanma.
 - Düşük fiyat tek başına "riskli" sebebi değildir; en fazla "supheli".
 - "riskli" demek için somut kanıt gerekir (ör. ekrandaki yorumlarda sahte/gelmedi şikayeti, çok düşük puan, B'de dolandırıcılık şikayeti).
@@ -237,7 +292,7 @@ Her katmanı AYRI değerlendir:
 - platform: SADECE platformun kendisi sahte/dolandırıcı bir site ise "riskli". Etsy, Amazon, Temu gibi bilinen platformlar için "belirsiz" bırak.
 
 JSON:
-{"levels":{"urun":{"verdict":"guvenilir|supheli|riskli|belirsiz","note":"kısa (${L})"},"satici":{"verdict":"...","note":"..."},"platform":{"verdict":"...","note":"..."}},"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter (${L})","summary":"2-3 cümle özet (${L})","reasons":["kısa gerekçeler (${L}); her birinin başına etiket: [SCREEN] ekrandan, [SELLER_SOURCE] B'deki kaynaktan, [GENERAL] genel bilgi"],"sources":["B veya C'den gerçekten kullandığın URL'ler"]}` },
+{"levels":{"urun":{"verdict":"guvenilir|supheli|riskli|belirsiz","note":"kısa (${L})"},"satici":{"verdict":"...","note":"..."},"platform":{"verdict":"...","note":"..."}},"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter (${L})","summary":"2-3 cümle özet (${L})","reasons":["kısa gerekçeler (${L}); her birinin başına etiket: [SCREEN] ekrandan, [SELLER_SOURCE] B veya D'deki kaynaktan, [GENERAL] genel bilgi"],"sources":["B veya C'den gerçekten kullandığın URL'ler"]}` },
   ], 800);
 }
 
@@ -275,7 +330,7 @@ async function tavily(env, meter, query, domains) {
 function newMeter() {
   return {
     neurons: 0, inTokens: 0, outTokens: 0, aiCalls: 0, estimated: false,
-    tavilyQueries: 0, tavilyResults: 0, models: [],
+    tavilyQueries: 0, tavilyResults: 0, extractTried: 0, extractOk: 0, models: [],
     addAi(model, usage, messages, output) {
       let tin = usage && Number(usage.prompt_tokens);
       let tout = usage && Number(usage.completion_tokens);
@@ -300,6 +355,9 @@ function finishMeter(m, started, lim, extra = {}) {
     inTokens: m.inTokens, outTokens: m.outTokens, aiCalls: m.aiCalls,
     models: m.models,
     tavilyQueries: m.tavilyQueries, tavilyResults: m.tavilyResults,
+    pagesRead: m.extractOk,
+    // Tavily: basic arama 1 kredi; her 5 başarılı sayfa çıkarımı 1 kredi
+    tavilyCredits: Math.round((m.tavilyQueries + m.extractOk / 5) * 10) / 10,
     checksToday: lim.used, dailyLimit: lim.max,
     ms: Date.now() - started,
     ...extra,
@@ -320,7 +378,7 @@ function json(obj, status = 200) {
 }
 
 async function takeQuota(env) {
-  const max = Number(env.DAILY_LIMIT || 15);
+  const max = Number(env.DAILY_LIMIT || 13);
   const stub = env.LIMITER.get(env.LIMITER.idFromName("global"));
   const r = await stub.fetch(`https://limiter/take?max=${max}`);
   return r.json();

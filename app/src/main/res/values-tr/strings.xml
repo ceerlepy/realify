@@ -54,7 +54,7 @@
     <string name="section_tech">Teknik detay</string>
     <string name="tech_neurons">%1$s neuron</string>
     <string name="tech_estimated"> (tahmini)</string>
-    <string name="tech_tavily_val">%1$d arama · %2$d sonuç</string>
+    <string name="tech_tavily_val">%1$d arama · %2$d sonuç · %3$d sayfa okundu</string>
     <string name="tech_seller_sources">Satıcıya dair kaynak</string>
     <string name="tech_today">Bugünkü kullanım</string>
     <string name="tech_today_val">%1$d / %2$d kontrol</string>

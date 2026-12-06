@@ -54,7 +54,7 @@
     <string name="section_tech">Technical details</string>
     <string name="tech_neurons">%1$s neurons</string>
     <string name="tech_estimated"> (estimated)</string>
-    <string name="tech_tavily_val">%1$d searches · %2$d results</string>
+    <string name="tech_tavily_val">%1$d searches · %2$d results · %3$d pages read</string>
     <string name="tech_seller_sources">Seller sources</string>
     <string name="tech_today">Today</string>
     <string name="tech_today_val">%1$d / %2$d checks</string>

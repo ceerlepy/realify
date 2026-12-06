@@ -139,7 +139,7 @@ class DetailActivity : ComponentActivity() {
                     Card {
                         val neurons = m.optDouble("neurons", 0.0)
                         Meta("Workers AI", stringResource(R.string.tech_neurons, "%.0f".format(neurons)) + (if (m.optBoolean("neuronsEstimated")) stringResource(R.string.tech_estimated) else ""))
-                        Meta("Tavily", stringResource(R.string.tech_tavily_val, m.optInt("tavilyQueries"), m.optInt("tavilyResults")))
+                        Meta("Tavily", stringResource(R.string.tech_tavily_val, m.optInt("tavilyQueries"), m.optInt("tavilyResults"), m.optInt("pagesRead")))
                         Meta(stringResource(R.string.tech_seller_sources), "${m.optInt("sellerSources")}")
                         Meta(stringResource(R.string.tech_today), stringResource(R.string.tech_today_val, m.optInt("checksToday"), m.optInt("dailyLimit")))
                         Meta(stringResource(R.string.tech_time), stringResource(R.string.tech_time_val, "%.1f".format(m.optLong("ms") / 1000.0)))
