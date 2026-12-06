@@ -1,7 +1,6 @@
 package com.example.sahteavcisi
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,74 +8,316 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.text.format.DateUtils
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.sahteavcisi.ui.Border
+import com.example.sahteavcisi.ui.Brand
+import com.example.sahteavcisi.ui.Brand2
+import com.example.sahteavcisi.ui.BrandDeep
+import com.example.sahteavcisi.ui.Card
+import com.example.sahteavcisi.ui.Chip
+import com.example.sahteavcisi.ui.Ink
+import com.example.sahteavcisi.ui.Logo
+import com.example.sahteavcisi.ui.Muted
+import com.example.sahteavcisi.ui.PaleBrand
+import com.example.sahteavcisi.ui.PaleSignalGreen
+import com.example.sahteavcisi.ui.RealifyTheme
+import com.example.sahteavcisi.ui.SectionTitle
+import com.example.sahteavcisi.ui.SignalGreen
+import com.example.sahteavcisi.ui.verdictStyle
+import org.json.JSONObject
 
-class MainActivity : Activity() {
-    private lateinit var status: TextView
-    private lateinit var toggle: Button
+class MainActivity : ComponentActivity() {
+    // onResume'da artar; Compose izinleri ve geçmişi yeniden okur
+    private var tick by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         Notifs.createChannels(this)
-        val pad = dp(16)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
-        fun button(label: String, onClick: () -> Unit) =
-            Button(this).apply { text = label; setOnClickListener { onClick() } }.also { root.addView(it) }
-
-        root.addView(TextView(this).apply {
-            text = "Alışveriş uygulamasında ürüne bakarken sağ üstteki 🕸️ baloncuğuna dokun; " +
-                "ürün ve satıcı Reddit, Trustpilot, Şikayetvar ve diğer kaynaklarda kontrol edilsin."
-            textSize = 15f
-            setPadding(0, 0, 0, pad)
-        })
-        status = TextView(this).apply { textSize = 14f; setPadding(0, 0, 0, pad) }
-        root.addView(status)
-
-        button("1. Kullanım erişimi izni ver") {
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-        }
-        button("2. Diğer uygulamaların üzerinde gösterme izni ver") {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
-        button("3. Bildirim izni ver") {
-            if (Build.VERSION.SDK_INT >= 33)
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
-        button("4. Pil optimizasyonundan muaf tut (önerilir)") {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-        }
-        toggle = button("Korumayı başlat") {
-            if (WatcherService.running) WatcherService.stop(this) else WatcherService.start(this)
-            toggle.postDelayed({ refresh() }, 300)
-        }
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(root) })
+        setContent { RealifyTheme { Home(tick) } }
     }
 
-    override fun onResume() { super.onResume(); refresh() }
+    override fun onResume() { super.onResume(); tick++ }
 
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, g: IntArray) {
-        super.onRequestPermissionsResult(rc, p, g); refresh()
+        super.onRequestPermissionsResult(rc, p, g); tick++
     }
 
-    private fun refresh() {
-        fun mark(ok: Boolean) = if (ok) "✅" else "❌"
+    private data class Step(val title: String, val hint: String, val ok: Boolean, val optional: Boolean, val action: () -> Unit)
+
+    private fun steps(): List<Step> {
         val notif = Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-        status.text = """
-            ${mark(Perms.usageAccess(this))} Kullanım erişimi
-            ${mark(Perms.overlay(this))} Üstte gösterme
-            ${mark(notif)} Bildirimler
-            ${mark(battery)} Pil muafiyeti
-            Koruma: ${if (WatcherService.running) "AÇIK" else "kapalı"}
-        """.trimIndent()
-        toggle.text = if (WatcherService.running) "Korumayı durdur" else "Korumayı başlat"
-        toggle.isEnabled = Perms.usageAccess(this) && Perms.overlay(this)
+        return listOf(
+            Step("Kullanım erişimi", "Alışveriş uygulaması açıldığında anlamak için", Perms.usageAccess(this), false) {
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            },
+            Step("Üstte gösterme", "🕸️ düğmesini uygulamanın üstünde göstermek için", Perms.overlay(this), false) {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            },
+            Step("Bildirimler", "Sonucu bildirim olarak göstermek için", notif, false) {
+                if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            },
+            Step("Pil muafiyeti", "Arka planda kapanmaması için (önerilir)", battery, true) {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            },
+        )
+    }
+
+    @Composable
+    private fun Home(tick: Int) {
+        // tick'i okumak bu fonksiyonu onResume'da yeniden çalıştırır
+        val t = tick
+        val steps = steps()
+        val ready = steps.filter { !it.optional }.all { it.ok }
+        val running = WatcherService.running
+        val history = History.list(this)
+        val quota = History.quotaToday(this)
+
+        LazyColumn(
+            Modifier
+                .fillMaxSize()
+                .background(com.example.sahteavcisi.ui.Bg)
+                .systemBarsPadding()
+                .padding(horizontal = 18.dp),
+        ) {
+            item(key = "header$t") { Header() }
+            item { Hero(running, ready, quota) }
+
+            if (!ready || steps.any { !it.ok }) {
+                item { SectionTitle("Kurulum") }
+                item {
+                    Card {
+                        steps.forEachIndexed { i, s ->
+                            StepRow(i + 1, s)
+                            if (i < steps.lastIndex) Divider()
+                        }
+                    }
+                }
+            }
+
+            item { SectionTitle("Son kontroller") }
+            if (history.isEmpty()) {
+                item {
+                    Card {
+                        Text("Henüz kontrol yok", fontWeight = FontWeight.Bold, color = Ink)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Etsy, Amazon veya Temu'da bir ilan aç, sağ üstteki 🕸️ düğmesine dokun. Sonuç burada ve bildirimde görünür.",
+                            color = Muted, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            } else {
+                item {
+                    Card(Modifier) {
+                        history.take(10).forEachIndexed { i, h ->
+                            HistoryRow(h)
+                            if (i < minOf(history.size, 10) - 1) Divider()
+                        }
+                    }
+                }
+            }
+
+            item { SectionTitle("Nasıl çalışır") }
+            item {
+                Card {
+                    HowRow("1", "İlanı aç", "Alışveriş uygulamasında ürün sayfasına gel.")
+                    HowRow("2", "🕸️ düğmesine dokun", "Ekranın tek bir görüntüsü alınır, metni telefonda okunur.")
+                    HowRow("3", "Sonucu gör", "Ürün, satıcı ve platform ayrı ayrı değerlendirilir; kaynaklarıyla birlikte.")
+                }
+            }
+            item {
+                Text(
+                    "Realify otomatik bir değerlendirme yapar; kesin hüküm değildir. Kaynakları kendin de kontrol et.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 15.sp,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 28.dp),
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun Header() {
+        Row(Modifier.padding(top = 14.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Logo(44.dp)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Realify", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, color = Ink)
+                Text("Sahte ürün ve dolandırıcı satıcı kontrolü", color = Muted, fontSize = 13.sp)
+            }
+        }
+    }
+
+    @Composable
+    private fun Hero(running: Boolean, ready: Boolean, quota: Pair<Int, Int>?) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Brush.linearGradient(listOf(Brand2, BrandDeep)))
+                .padding(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(10.dp).clip(CircleShape)
+                        .background(if (running) Color(0xFF7CE3A8) else Color(0x66FFFFFF)),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (running) "KORUMA AÇIK" else "KORUMA KAPALI",
+                    color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                quota?.let { (u, m) ->
+                    Text("Bugün $u/$m kontrol", color = Color(0xCCFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                when {
+                    running -> "Alışveriş uygulamalarında 🕸️ düğmesi hazır"
+                    ready -> "Korumayı başlatmaya hazırsın"
+                    else -> "Başlamak için kurulumu tamamla"
+                },
+                color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black, lineHeight = 24.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Etsy, Amazon, Temu, AliExpress, SHEIN, eBay ve Trendyol'da çalışır.",
+                color = Color(0xCCFFFFFF), fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = {
+                    if (running) WatcherService.stop(this@MainActivity) else WatcherService.start(this@MainActivity)
+                    window.decorView.postDelayed({ tick++ }, 300)
+                },
+                enabled = ready,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White, contentColor = Brand,
+                    disabledContainerColor = Color(0x33FFFFFF), disabledContentColor = Color(0x99FFFFFF),
+                ),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Text(if (running) "Korumayı durdur" else "Korumayı başlat", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
+        }
+    }
+
+    @Composable
+    private fun StepRow(n: Int, s: Step) {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = !s.ok) { s.action() }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).background(if (s.ok) PaleSignalGreen else PaleBrand),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (s.ok) Icon(Icons.Filled.Check, null, tint = SignalGreen, modifier = Modifier.size(16.dp))
+                else Text("$n", color = Brand, fontWeight = FontWeight.Black, fontSize = 13.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(s.title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(s.hint, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+            }
+            Spacer(Modifier.width(8.dp))
+            if (s.ok) Chip("Tamam", SignalGreen, PaleSignalGreen)
+            else Chip("İzin ver", Brand, PaleBrand)
+        }
+    }
+
+    @Composable
+    private fun HistoryRow(h: JSONObject) {
+        val st = verdictStyle(h.optString("verdict"))
+        val ts = h.optLong("ts", 0L)
+        val sub = listOf(h.optString("seller"), h.optString("app"))
+            .filter { it.isNotBlank() }.joinToString(" · ") +
+            (if (ts > 0) " · " + DateUtils.getRelativeTimeSpanString(ts) else "")
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                startActivity(Intent(this@MainActivity, DetailActivity::class.java)
+                    .putExtra(DetailActivity.EXTRA_JSON, h.toString()))
+            }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    h.optString("product").ifBlank { "Bilinmeyen ürün" },
+                    color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(8.dp))
+            Chip(st.short, st.fg, st.bg)
+            Icon(Icons.Filled.KeyboardArrowRight, null, tint = Muted, modifier = Modifier.size(20.dp))
+        }
+    }
+
+    @Composable
+    private fun HowRow(n: String, title: String, text: String) {
+        Row(Modifier.padding(vertical = 6.dp)) {
+            Box(
+                Modifier.size(22.dp).clip(CircleShape).background(PaleBrand),
+                contentAlignment = Alignment.Center,
+            ) { Text(n, color = Brand, fontWeight = FontWeight.Black, fontSize = 11.sp) }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(text, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+            }
+        }
+    }
+
+    @Composable
+    private fun Divider() {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Border))
     }
 }

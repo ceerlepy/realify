@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -11,12 +12,15 @@ android {
         applicationId = "com.example.sahteavcisi"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
         buildConfigField("String", "API_URL", "\"https://realify-api.veyseltosun-vt.workers.dev\"")
         buildConfigField("String", "APP_TOKEN", "\"${System.getenv("REALIFY_APP_TOKEN") ?: ""}\"")
     }
-    buildFeatures { buildConfig = true }
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
     buildTypes {
         release { isMinifyEnabled = false }
     }
@@ -29,6 +33,11 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.activity:activity-compose:1.10.0")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.compose.ui:ui")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // Cihaz üzerinde OCR (Latin alfabesi, model APK içinde)
     implementation("com.google.mlkit:text-recognition:16.0.1")

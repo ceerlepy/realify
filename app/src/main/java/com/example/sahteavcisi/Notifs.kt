@@ -27,7 +27,7 @@ object Notifs {
 
     fun watching(ctx: Context): Notification =
         NotificationCompat.Builder(ctx, CH_WATCH)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setSmallIcon(R.drawable.ic_web)
             .setContentTitle("Realify açık")
             .setContentText("Alışveriş uygulamalarında kontrol baloncuğu gösterilecek")
             .setOngoing(true)
@@ -35,7 +35,8 @@ object Notifs {
 
     fun checking(ctx: Context): Notification =
         NotificationCompat.Builder(ctx, CH_WATCH)
-            .setSmallIcon(android.R.drawable.ic_popup_sync)
+            .setSmallIcon(R.drawable.ic_web)
+            .setColor(0xFF0A4FB8.toInt())
             .setContentTitle("Ürün kontrol ediliyor…")
             .setContentText("Yorumlar ve şikâyetler taranıyor")
             .setProgress(0, 0, true)
@@ -43,6 +44,7 @@ object Notifs {
             .build()
 
     fun result(ctx: Context, json: JSONObject) {
+        History.add(ctx, json)
         val verdict = json.optString("verdict", "belirsiz")
         val levels = json.optJSONObject("levels")
         fun lv(k: String) = levels?.optJSONObject(k)?.optString("verdict") ?: "belirsiz"
@@ -69,7 +71,8 @@ object Notifs {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val n = NotificationCompat.Builder(ctx, CH_RESULT)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_web)
+            .setColor(0xFF0A4FB8.toInt())
             .setContentTitle(title)
             .setContentText(headline.ifBlank { "Detaylar için dokunun" })
             .setStyle(NotificationCompat.BigTextStyle().bigText("$summary\n\nDetaylar ve kaynaklar için dokunun."))
@@ -83,7 +86,8 @@ object Notifs {
 
     fun error(ctx: Context, msg: String) {
         val n = NotificationCompat.Builder(ctx, CH_RESULT)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.ic_web)
+            .setColor(0xFFB64A3A.toInt())
             .setContentTitle("Kontrol yapılamadı")
             .setContentText(msg)
             .setStyle(NotificationCompat.BigTextStyle().bigText(msg))

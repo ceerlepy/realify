@@ -1,10 +1,22 @@
-// Realify API — Cloudflare Worker (Free plan)
-// POST /check  { app, text }  ->  { verdict, product, seller, headline, summary, reasons[], sources[] }
+// Realify API — Cloudflare Worker
+// POST /check  { app, text }
+//   -> { verdict, product, seller, headline, summary, reasons[], sources[], levels{}, meta{} }
 
 const REVIEW_DOMAINS = [
   "reddit.com", "trustpilot.com", "sitejabber.com", "scamadviser.com",
   "sikayetvar.com", "reviews.io", "bbb.org",
 ];
+
+// Workers AI fiyatları (neuron / 1M token) — developers.cloudflare.com/workers-ai/platform/pricing
+const NEURON_RATES = {
+  "@cf/meta/llama-3.1-8b-instruct-fp8-fast": [4119, 34868],
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast": [26668, 204805],
+};
+const DEFAULT_EXTRACT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
+const DEFAULT_JUDGE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+
+const VERDICTS = ["guvenilir", "supheli", "riskli", "belirsiz"];
+const SEVERITY = { belirsiz: 0, guvenilir: 1, supheli: 2, riskli: 3 };
 
 export default {
   async fetch(req, env) {
@@ -27,59 +39,92 @@ export default {
       return json({ error: `Günlük kontrol sınırı (${lim.max}) doldu. Yarın (00:00 UTC) tekrar dene.` }, 429);
     }
 
+    const meter = newMeter();
+    const started = Date.now();
     try {
-      // 1) Ekran metninden ürün / satıcı çıkar
-      const ent = await extract(env, app, text);
+      // 1) Ekran metninden ürün / satıcı çıkar (küçük model)
+      const ent = await extract(env, meter, app, text);
       if (!ent.product && !ent.seller) {
-        return json(result("belirsiz", ent, "Ekranda ürün bulunamadı",
-          "Ekrandan ürün veya satıcı bilgisi çıkarılamadı. Ürün sayfası açıkken tekrar dene.", [], []));
+        const out = result("belirsiz", ent, "Ekranda ürün bulunamadı",
+          "Ekrandan ürün veya satıcı bilgisi çıkarılamadı. Ürün sayfası açıkken tekrar dene.", [], []);
+        out.meta = finishMeter(meter, started, lim);
+        log(app, ent, out);
+        return json(out);
       }
 
       // 2) Tavily ile ara (2 basic arama = 2 kredi)
       const who = [ent.seller, ent.brand].filter(Boolean).join(" ");
-      const q1 = `${who || ent.product} ${app} reviews scam fake complaints`.trim();
+      const q1 = `${ent.seller ? `"${ent.seller}"` : (who || ent.product)} ${app} reviews scam fake complaints`.trim();
       const q2 = `${ent.product} ${who}`.trim();
       const [r1, r2] = await Promise.all([
-        tavily(env, q1, null),
-        tavily(env, q2, REVIEW_DOMAINS),
+        tavily(env, meter, q1, null),
+        tavily(env, meter, q2, REVIEW_DOMAINS),
       ]);
       const seen = new Set();
       const hits = [...r1, ...r2].filter(h => h.url && !seen.has(h.url) && seen.add(h.url)).slice(0, 10);
 
-      // 3) Karar
-      const v = await judge(env, app, ent, hits, text);
-      // Model link uydurmasın: sadece gerçekten bulunan URL'leri kabul et
-      const allowed = new Map(hits.map(h => [h.url, h.title]));
-      let sources = (Array.isArray(v.sources) ? v.sources : [])
-        .map(s => (typeof s === "string" ? s : s && s.url))
-        .filter(u => allowed.has(u))
-        .map(u => ({ title: allowed.get(u) || u, url: u }));
+      // Satıcının adı GERÇEKTEN geçen sonuçları ayır (isim benzerliği / platform geneli karışmasın)
+      const sellerKey = normKey(ent.seller);
+      for (const h of hits) h.aboutSeller = sellerKey.length >= 4 && normKey(`${h.title} ${h.url} ${h.content}`).includes(sellerKey);
+      const sellerHits = hits.filter(h => h.aboutSeller);
+      const otherHits = hits.filter(h => !h.aboutSeller);
+
+      // 3) Karar (büyük model)
+      const v = await judge(env, meter, app, ent, sellerHits, otherHits, text);
 
       const levels = normLevels(v.levels);
+      let reasons = Array.isArray(v.reasons) ? v.reasons.slice(0, 6).map(String) : [];
+
+      // Kural: bu satıcıya özel dış kaynak yoksa satıcı "riskli" olamaz,
+      // dış kaynağa dayanan satıcı gerekçeleri de atılır.
+      if (sellerHits.length === 0) {
+        reasons = reasons.filter(r => !/^\s*\[Satıcıya dair kaynak\]/i.test(r));
+        if (levels.satici.verdict === "riskli") {
+          // Modelin notu dış kaynağa dayanıyor olabilir; kanıt olmadığı için notu da değiştir.
+          levels.satici.verdict = "supheli";
+          levels.satici.note = "Bu satıcının adının geçtiği bağımsız bir kaynak bulunamadı; değerlendirme yalnızca ekrandaki bilgilere dayanıyor.";
+        }
+      }
+
+      // Kaynaklar: sadece gerçekten bulunan URL'ler; satıcıyla ilgili olanlar işaretli
+      const byUrl = new Map(hits.map(h => [h.url, h]));
+      let sources = (Array.isArray(v.sources) ? v.sources : [])
+        .map(s => (typeof s === "string" ? s : s && s.url))
+        .filter(u => byUrl.has(u))
+        .map(u => ({ title: byUrl.get(u).title || u, url: u, aboutSeller: !!byUrl.get(u).aboutSeller }));
+      if (sources.length === 0) {
+        sources = sellerHits.slice(0, 5).map(h => ({ title: h.title || h.url, url: h.url, aboutSeller: true }));
+      }
+
       // Genel karar: ürün ve satıcı katmanlarının en kötüsü (platform ayrı gösterilir)
       let verdict = worst([levels.urun.verdict, levels.satici.verdict]);
-      if (verdict === "belirsiz" && VERDICTS.includes(v.verdict)) verdict = v.verdict;
-      const out = result(verdict, ent, v.headline, v.summary,
-        Array.isArray(v.reasons) ? v.reasons.slice(0, 6).map(String) : [], sources);
+      if (verdict === "belirsiz" && VERDICTS.includes(v.verdict) && v.verdict !== "riskli") verdict = v.verdict;
+
+      const out = result(verdict, ent, v.headline, v.summary, reasons, sources);
       out.levels = levels;
+      out.meta = finishMeter(meter, started, lim, { sellerSources: sellerHits.length, otherSources: otherHits.length });
+      log(app, ent, out);
       return json(out);
     } catch (e) {
-      return json({ error: String(e && e.message || e).slice(0, 300) }, 502);
+      const meta = finishMeter(meter, started, lim);
+      console.log(JSON.stringify({ event: "check_error", app, error: String(e && e.message || e), meta }));
+      return json({ error: String(e && e.message || e).slice(0, 300), meta }, 502);
     }
   },
 };
-
-const VERDICTS = ["guvenilir", "supheli", "riskli", "belirsiz"];
-const SEVERITY = { belirsiz: 0, guvenilir: 1, supheli: 2, riskli: 3 };
 
 function worst(list) {
   return list.reduce((a, b) => (SEVERITY[b] > SEVERITY[a] ? b : a), "belirsiz");
 }
 
+function normKey(s) {
+  return String(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
+}
+
 function normLevels(l) {
   const one = x => ({
     verdict: x && VERDICTS.includes(x.verdict) ? x.verdict : "belirsiz",
-    note: String((x && x.note) || "").slice(0, 200),
+    note: String((x && x.note) || "").slice(0, 240),
   });
   l = l && typeof l === "object" ? l : {};
   return { urun: one(l.urun), satici: one(l.satici), platform: one(l.platform) };
@@ -97,8 +142,8 @@ function result(verdict, ent, headline, summary, reasons, sources) {
   };
 }
 
-async function extract(env, app, text) {
-  const out = await llm(env, [
+async function extract(env, meter, app, text) {
+  const out = await llm(env, meter, env.MODEL_EXTRACT || DEFAULT_EXTRACT_MODEL, [
     { role: "system", content: "You extract shopping product info from noisy OCR text of a phone screen. Reply with ONLY a JSON object." },
     { role: "user", content:
 `Platform: ${app}
@@ -106,7 +151,7 @@ OCR text:
 """
 ${text}
 """
-Return JSON: {"product": "short product name", "brand": "brand or empty", "seller": "shop/seller name or empty"}.
+Return JSON: {"product": "short product name", "brand": "brand or empty", "seller": "shop/seller name exactly as written on screen, or empty"}.
 Use empty strings when unknown. Do not invent.` },
   ], 200);
   return {
@@ -116,47 +161,54 @@ Use empty strings when unknown. Do not invent.` },
   };
 }
 
-async function judge(env, app, ent, hits, screenText) {
-  const evidence = hits.length
-    ? hits.map((h, i) =>
-        `[${i + 1}] ${h.title}\nURL: ${h.url}\n${String(h.content || "").slice(0, 500)}`).join("\n\n")
-    : "(dış kaynakta sonuç bulunamadı)";
-  return llm(env, [
-    { role: "system", content: "Sen tüketiciyi sahte ürün ve dolandırıcılığa karşı uyaran bir asistansın. Sadece verilen kanıtlara dayan, uydurma. Cevabın SADECE JSON olsun." },
+function fmtHits(hits) {
+  return hits.map((h, i) =>
+    `[${i + 1}] ${h.title}\nURL: ${h.url}\n${String(h.content || "").slice(0, 450)}`).join("\n\n");
+}
+
+async function judge(env, meter, app, ent, sellerHits, otherHits, screenText) {
+  return llm(env, meter, env.MODEL_JUDGE || DEFAULT_JUDGE_MODEL, [
+    { role: "system", content: "Sen tüketiciyi sahte ürün ve dolandırıcılığa karşı uyaran, temkinli ve dürüst bir asistansın. Sadece verilen kanıtlara dayanırsın, asla bilgi uydurmazsın. Cevabın SADECE JSON olur." },
     { role: "user", content:
 `Platform: ${app}
 Ürün: ${ent.product}
 Marka: ${ent.brand}
 Satıcı: ${ent.seller}
 
-A) EKRAN METNİ — kullanıcının baktığı ilanın kendisi. Bu ilana ve bu satıcıya ait DOĞRUDAN kanıttır
-(puan, yorum sayısı, satış sayısı, rozetler, ekranda görünen yorumlar, fiyat, mağaza bilgisi):
+A) EKRAN METNİ — kullanıcının baktığı ilanın kendisi (OCR, hatalı olabilir). Bu ilana ve satıcıya ait DOĞRUDAN kanıttır:
 """
 ${String(screenText).slice(0, 2500)}
 """
 
-B) DIŞ KAYNAKLAR — web araması sonuçları:
-${evidence}
+B) SATICININ ADI GEÇEN DIŞ KAYNAKLAR (bu satıcıyla ilgili olabilir):
+${sellerHits.length ? fmtHits(sellerHits) : "(yok — bu satıcının adının geçtiği hiçbir dış kaynak bulunamadı)"}
+
+C) DİĞER DIŞ KAYNAKLAR (satıcının adı GEÇMİYOR — platform geneli, benzer ürünler veya başka satıcılar):
+${otherHits.length ? fmtHits(otherHits) : "(yok)"}
 
 Kurallar:
-- Önce A'daki sinyallere bak (ör. çok düşük puan, çok az satış, piyasa değerinin çok altında fiyat, olumsuz yorumlar).
-- B'deki bir sonuç SADECE açıkça bu satıcıdan/mağazadan bahsediyorsa karara katılır.
-- Platformun geneli (ör. Trustpilot'ta "Etsy" sayfası) veya başka satıcılar hakkındaki sonuçlar bu satıcı için kanıt DEĞİLDİR; bunları karara katma, istersen gerekçelerde "genel bilgi" diye belirt.
-- Yeterli kanıt yoksa "belirsiz" de.
-JSON:
+- Satıcı hakkındaki dış kanıt SADECE B'den gelebilir. C'deki hiçbir şey bu satıcı için kanıt değildir.
+- B boşsa "satıcı hakkında şikayet var" GİBİ BİR CÜMLE KURMA.
+- Piyasa değeri, fiyat, puan veya sayı UYDURMA. Sadece ekranda veya kaynakta açıkça yazanı kullan. OCR'daki sayılar bozuk olabilir; emin değilsen kullanma.
+- Düşük fiyat tek başına "riskli" sebebi değildir; en fazla "supheli".
+- "riskli" demek için somut kanıt gerekir (ör. ekrandaki yorumlarda sahte/gelmedi şikayeti, çok düşük puan, B'de dolandırıcılık şikayeti).
+- Ekranda iyi puan, çok satış, olumlu yorumlar varsa bunları da hesaba kat.
+- Yeterli kanıt yoksa "belirsiz" de. Belirsiz demek yanlış alarm vermekten iyidir.
+
 Her katmanı AYRI değerlendir:
-- urun: bu ürün sahte/replika/fotoğraftan farklı mı?
-- satici: bu satıcı/mağaza hakkında dolandırıcılık, sahte ürün, gönderilmeyen sipariş sinyali var mı? (ürün iyi görünse bile satıcı riskli olabilir)
-- platform: SADECE platformun kendisi sahte/dolandırıcı bir site ise "riskli" de. Etsy, Amazon gibi büyük platformlarda genel şikayetler varsa "belirsiz" bırak.
-{"levels":{"urun":{"verdict":"guvenilir|supheli|riskli|belirsiz","note":"kısa Türkçe"},"satici":{"verdict":"...","note":"..."},"platform":{"verdict":"...","note":"..."}},"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter Türkçe","summary":"2-3 cümle Türkçe özet","reasons":["Türkçe kısa gerekçeler; her birinin başına [Ekran], [Satıcıya dair kaynak] veya [Genel bilgi] yaz"],"sources":["sadece bu satıcıyla ilgili kullandığın URL'ler"]}` },
-  ], 700);
+- urun: bu ürün sahte/replika/fotoğraftan farklı olabilir mi?
+- satici: bu satıcı/mağaza güvenilir mi?
+- platform: SADECE platformun kendisi sahte/dolandırıcı bir site ise "riskli". Etsy, Amazon, Temu gibi bilinen platformlar için "belirsiz" bırak.
+
+JSON:
+{"levels":{"urun":{"verdict":"guvenilir|supheli|riskli|belirsiz","note":"kısa Türkçe"},"satici":{"verdict":"...","note":"..."},"platform":{"verdict":"...","note":"..."}},"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter Türkçe","summary":"2-3 cümle Türkçe özet","reasons":["kısa Türkçe gerekçeler; her birinin başına [Ekran], [Satıcıya dair kaynak] veya [Genel bilgi] yaz"],"sources":["B veya C'den gerçekten kullandığın URL'ler"]}` },
+  ], 800);
 }
 
-async function llm(env, messages, maxTokens) {
-  const r = await env.AI.run(env.MODEL || "@cf/meta/llama-3.1-8b-instruct-fp8-fast", {
-    messages, max_tokens: maxTokens, temperature: 0.1,
-  });
-  const s = typeof r === "string" ? r : (r && (r.response ?? r.result?.response)) ;
+async function llm(env, meter, model, messages, maxTokens) {
+  const r = await env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.1 });
+  const s = typeof r === "string" ? r : (r && (r.response ?? r.result?.response));
+  meter.addAi(model, r && r.usage, messages, s);
   if (s && typeof s === "object") return s;          // bazı modeller doğrudan obje döner
   return parseJson(String(s || ""));
 }
@@ -167,7 +219,7 @@ function parseJson(s) {
   try { return JSON.parse(s.slice(a, b + 1)); } catch { return {}; }
 }
 
-async function tavily(env, query, domains) {
+async function tavily(env, meter, query, domains) {
   const body = { query: query.slice(0, 380), search_depth: "basic", max_results: 6 };
   if (domains) body.include_domains = domains;
   const r = await fetch("https://api.tavily.com/search", {
@@ -175,9 +227,54 @@ async function tavily(env, query, domains) {
     headers: { "content-type": "application/json", authorization: `Bearer ${env.TAVILY_API_KEY}` },
     body: JSON.stringify(body),
   });
+  meter.tavilyQueries++;
   if (!r.ok) throw new Error(`Tavily ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const d = await r.json();
-  return (d.results || []).map(x => ({ title: x.title, url: x.url, content: x.content }));
+  const res = (d.results || []).map(x => ({ title: x.title, url: x.url, content: x.content }));
+  meter.tavilyResults += res.length;
+  return res;
+}
+
+// --- Ölçüm: neuron ve Tavily kullanımı ---
+function newMeter() {
+  return {
+    neurons: 0, inTokens: 0, outTokens: 0, aiCalls: 0, estimated: false,
+    tavilyQueries: 0, tavilyResults: 0, models: [],
+    addAi(model, usage, messages, output) {
+      let tin = usage && Number(usage.prompt_tokens);
+      let tout = usage && Number(usage.completion_tokens);
+      if (!Number.isFinite(tin) || !Number.isFinite(tout)) {
+        // usage dönmezse kaba tahmin: ~4 karakter = 1 token
+        tin = Math.ceil(messages.map(m => m.content).join("").length / 4);
+        tout = Math.ceil(String(typeof output === "string" ? output : JSON.stringify(output || "")).length / 4);
+        this.estimated = true;
+      }
+      const [ri, ro] = NEURON_RATES[model] || [30000, 200000];
+      this.neurons += (tin * ri + tout * ro) / 1e6;
+      this.inTokens += tin; this.outTokens += tout; this.aiCalls++;
+      if (!this.models.includes(model)) this.models.push(model);
+    },
+  };
+}
+
+function finishMeter(m, started, lim, extra = {}) {
+  return {
+    neurons: Math.round(m.neurons * 10) / 10,
+    neuronsEstimated: m.estimated,
+    inTokens: m.inTokens, outTokens: m.outTokens, aiCalls: m.aiCalls,
+    models: m.models,
+    tavilyQueries: m.tavilyQueries, tavilyResults: m.tavilyResults,
+    checksToday: lim.used, dailyLimit: lim.max,
+    ms: Date.now() - started,
+    ...extra,
+  };
+}
+
+function log(app, ent, out) {
+  console.log(JSON.stringify({
+    event: "check", app, product: ent.product, seller: ent.seller,
+    verdict: out.verdict, levels: out.levels, sources: (out.sources || []).length, meta: out.meta,
+  }));
 }
 
 function json(obj, status = 200) {

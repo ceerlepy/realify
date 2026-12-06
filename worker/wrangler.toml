@@ -6,11 +6,15 @@ compatibility_date = "2025-09-01"
 binding = "AI"
 
 [vars]
-# Workers AI modeli. Küçük model = kontrol başına az neuron.
-MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
-# Günlük kontrol sınırı: Workers AI'ın günlük 10.000 ücretsiz neuron'unu aşmamak için.
+# Workers AI modelleri: çıkarım için küçük/ucuz, karar için büyük/isabetli.
+MODEL_EXTRACT = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
+MODEL_JUDGE = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+# Günlük kontrol sınırı (kontrol başına ~150-200 neuron tahmini; 40 x 200 = 8.000 < 10.000): Workers AI'ın günlük 10.000 ücretsiz neuron'unu aşmamak için.
 # Paid planda aşım faturaya yansır; bu sınır onu engeller. Gerçek tüketime göre ayarla.
 DAILY_LIMIT = "40"
+
+[observability]
+enabled = true
 
 [[durable_objects.bindings]]
 name = "LIMITER"

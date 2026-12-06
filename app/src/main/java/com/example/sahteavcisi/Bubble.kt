@@ -8,7 +8,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.widget.TextView
+import android.widget.ImageView
 import kotlin.math.abs
 
 /** Sağ üstte duran, sürüklenebilir örümcek ağı kontrol düğmesi. */
@@ -30,15 +30,16 @@ class Bubble(private val ctx: Context, private val onTap: () -> Unit) {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private val view = TextView(ctx).apply {
-        text = "🕸️"
-        textSize = 24f
-        gravity = Gravity.CENTER
+    private val view = ImageView(ctx).apply {
+        setImageResource(R.drawable.ic_web)
+        setColorFilter(0xFFFFFFFF.toInt())
+        val pad = ctx.dp(13)
+        setPadding(pad, pad, pad, pad)
         elevation = ctx.dp(6).toFloat()
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0xFF212121.toInt())
-        }
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF1A66D9.toInt(), 0xFF0A3A8C.toInt())
+        ).apply { shape = GradientDrawable.OVAL }
         contentDescription = "Bu ürünü kontrol et"
         var startX = 0; var startY = 0; var downX = 0f; var downY = 0f; var moved = false
         setOnTouchListener { _, e ->
