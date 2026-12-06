@@ -18,6 +18,12 @@ if (listing) {
     const raw = e.json?.results?.[0]?.raw_content || "";
     const seller = (raw.match(/[?&;]seller=([A-Z0-9]{10,16})/) || [])[1];
     console.log(`EXTRACT ${depth}: ok=${!!raw} len=${raw.length} sellerId=${seller || "-"} soldBy=${clip((raw.match(/Sold by[^\n]{0,80}/i) || [""])[0], 100)} failed=${JSON.stringify(e.json?.failed_results || []).slice(0, 150)}`);
-    if (raw) { console.log(`  excerpt: ${clip(raw, 300)}`); break; }
+    if (raw) {
+      const low = raw.toLowerCase();
+      console.log(`  reviewed_in=${(low.match(/reviewed in/g) || []).length} out_of_5=${(low.match(/out of 5 stars/g) || []).length} one_star=${(low.match(/1\.0 out of 5/g) || []).length} customer_reviews=${low.includes("customer reviews")} ratings=${clip((raw.match(/[\d,]+ (global )?ratings/i) || [""])[0], 40)}`);
+      const i = low.indexOf("reviewed in");
+      if (i >= 0) console.log(`  review excerpt: ${clip(raw.slice(Math.max(0, i - 300)), 700)}`);
+      break;
+    }
   }
 }
