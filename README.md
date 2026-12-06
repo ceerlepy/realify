@@ -1,22 +1,22 @@
-# Realify (prototip)
+# Realify
 
-Alışveriş uygulaması (Etsy, Amazon, Temu, AliExpress, SHEIN, eBay, Trendyol) açıkken sağ üstte 🛡️ baloncuğu çıkar.
-Ürün sayfasında baloncuğa dokun → ekran tek kare yakalanır → cihazda OCR → Claude web aramasıyla
-Reddit, Trustpilot, Google yorumları, Sitejabber, ScamAdviser, Şikayetvar ve platform yorumlarına bakar → sonuç bildirimi.
+Android app that warns shoppers about fake products and scam sellers.
+While a shopping app (Etsy, Amazon, Temu, AliExpress, SHEIN, eBay, Trendyol) is open, the 🕸️ **Web** button appears at the top right.
+Tap it on a product page → one screenshot → on-device OCR → Cloudflare Worker judges product, seller and platform → notification with sources.
 
-## APK
-Her `main` push'unda GitHub Actions APK'yı derleyip **Releases** sayfasına `realify.apk` olarak koyar.
+Languages: English (default) and Turkish (device language).
 
-## Yerel derleme
-Android Studio → Open → bu klasör → Run ▶. Ya da `gradle assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`
+## Parts
+- `app/` — Android app (Kotlin, Jetpack Compose)
+- `worker/` — Cloudflare Worker `realify-api`: Workers AI (extraction 8B, verdict 70B) + Tavily search, daily limit via Durable Object
 
-## Kullanım
-1. Uygulamayı aç, Claude API anahtarını gir (console.anthropic.com).
-2. 1–4 arası izinleri ver, "Korumayı başlat".
-3. Etsy'de bir ürün aç → 🛡️ → "Ekranı paylaş" onayı → birkaç saniye sonra bildirim.
+## Build & deploy
+GitHub Actions:
+- **Build APK** — every push to `main`, publishes `realify.apk` under Releases
+- **Deploy Worker** — on changes under `worker/`
 
-## Notlar
-- Android 14+ her yakalamada sistem onayı ister (kaldırılamaz).
-- Pil: ekran kapalıyken izleme durur; hedef uygulama dışında 2 sn, içinde 1 sn aralıkla çok hafif sorgu.
-- API anahtarı prototip için telefonda. Ürünleşirken analiz kendi backend'ine taşınmalı.
-- Model / web arama aracı adı `Analyzer.kt` başında sabit; gerekirse güncelle.
+Secrets: `TAVILY_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `REALIFY_APP_TOKEN`.
+
+## Cost guard
+`DAILY_LIMIT` in `worker/wrangler.toml` caps checks per UTC day so Workers AI stays inside the free 10,000 neurons/day.
+Note: that allowance is per Cloudflare account and shared with every other Worker on it.

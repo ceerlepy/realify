@@ -11,8 +11,8 @@ import android.view.WindowManager
 import android.widget.ImageView
 import kotlin.math.abs
 
-/** Sağ üstte duran, sürüklenebilir örümcek ağı kontrol düğmesi. */
-class Bubble(private val ctx: Context, private val onTap: () -> Unit) {
+/** 🕸️ Web: alışveriş uygulamasının üstünde duran, sürüklenebilir kontrol düğmesi. */
+class WebButton(private val ctx: Context, private val onTap: () -> Unit) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     var shown = false
@@ -40,7 +40,7 @@ class Bubble(private val ctx: Context, private val onTap: () -> Unit) {
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(0xFF1A66D9.toInt(), 0xFF0A3A8C.toInt())
         ).apply { shape = GradientDrawable.OVAL }
-        contentDescription = "Bu ürünü kontrol et"
+        contentDescription = ctx.getString(R.string.web_desc)
         var startX = 0; var startY = 0; var downX = 0f; var downY = 0f; var moved = false
         setOnTouchListener { _, e ->
             when (e.action) {

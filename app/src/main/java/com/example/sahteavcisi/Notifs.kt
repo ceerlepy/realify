@@ -18,18 +18,19 @@ object Notifs {
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CH_WATCH, "Arka plan koruması", NotificationManager.IMPORTANCE_MIN)
+            NotificationChannel(CH_WATCH, ctx.getString(R.string.ch_watch), NotificationManager.IMPORTANCE_MIN)
         )
         nm.createNotificationChannel(
-            NotificationChannel(CH_RESULT, "Ürün kontrol sonuçları", NotificationManager.IMPORTANCE_HIGH)
+            NotificationChannel(CH_RESULT, ctx.getString(R.string.ch_result), NotificationManager.IMPORTANCE_HIGH)
         )
     }
 
     fun watching(ctx: Context): Notification =
         NotificationCompat.Builder(ctx, CH_WATCH)
             .setSmallIcon(R.drawable.ic_web)
-            .setContentTitle("Realify açık")
-            .setContentText("Alışveriş uygulamalarında kontrol baloncuğu gösterilecek")
+            .setColor(0xFF0A4FB8.toInt())
+            .setContentTitle(ctx.getString(R.string.n_watch_title))
+            .setContentText(ctx.getString(R.string.n_watch_text))
             .setOngoing(true)
             .build()
 
@@ -37,8 +38,8 @@ object Notifs {
         NotificationCompat.Builder(ctx, CH_WATCH)
             .setSmallIcon(R.drawable.ic_web)
             .setColor(0xFF0A4FB8.toInt())
-            .setContentTitle("Ürün kontrol ediliyor…")
-            .setContentText("Yorumlar ve şikâyetler taranıyor")
+            .setContentTitle(ctx.getString(R.string.n_checking))
+            .setContentText(ctx.getString(R.string.n_checking_text))
             .setProgress(0, 0, true)
             .setOngoing(true)
             .build()
@@ -48,19 +49,17 @@ object Notifs {
         val verdict = json.optString("verdict", "belirsiz")
         val levels = json.optJSONObject("levels")
         fun lv(k: String) = levels?.optJSONObject(k)?.optString("verdict") ?: "belirsiz"
-        val title = when {
-            lv("platform") == "riskli" -> "⛔ Dikkat: bu site/platform riskli görünüyor"
-            lv("satici") == "riskli" -> "⚠️ Dikkat: satıcı riskli görünüyor"
-            lv("urun") == "riskli" -> "⚠️ Dikkat: ürün sahte olabilir"
-            lv("satici") == "supheli" -> "🟠 Satıcıyla ilgili şüpheler var"
-            lv("urun") == "supheli" -> "🟠 Bu ürünle ilgili bazı şüpheler var"
-            else -> when (verdict) {
-            "riskli" -> "⚠️ Dikkat: bu ürün riskli görünüyor"
-            "supheli" -> "🟠 Bu ürünle ilgili bazı şüpheler var"
-            "guvenilir" -> "✅ Belirgin bir sorun bulunamadı"
-            else -> "ℹ️ Yeterli bilgi bulunamadı"
-            }
-        }
+        val title = ctx.getString(when {
+            lv("platform") == "riskli" -> R.string.n_platform_risky
+            lv("satici") == "riskli" -> R.string.n_seller_risky
+            lv("urun") == "riskli" -> R.string.n_product_risky
+            lv("satici") == "supheli" -> R.string.n_seller_susp
+            lv("urun") == "supheli" -> R.string.n_product_susp
+            verdict == "riskli" -> R.string.n_product_risky
+            verdict == "supheli" -> R.string.n_product_susp
+            verdict == "guvenilir" -> R.string.n_clean
+            else -> R.string.n_unknown
+        })
         val headline = json.optString("headline")
         val summary = json.optString("summary")
         val open = Intent(ctx, DetailActivity::class.java)
@@ -74,8 +73,8 @@ object Notifs {
             .setSmallIcon(R.drawable.ic_web)
             .setColor(0xFF0A4FB8.toInt())
             .setContentTitle(title)
-            .setContentText(headline.ifBlank { "Detaylar için dokunun" })
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$summary\n\nDetaylar ve kaynaklar için dokunun."))
+            .setContentText(headline.ifBlank { ctx.getString(R.string.n_tap) })
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary + "\n\n" + ctx.getString(R.string.n_tap_sources)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pi)
             .setAutoCancel(true)
@@ -88,7 +87,7 @@ object Notifs {
         val n = NotificationCompat.Builder(ctx, CH_RESULT)
             .setSmallIcon(R.drawable.ic_web)
             .setColor(0xFFB64A3A.toInt())
-            .setContentTitle("Kontrol yapılamadı")
+            .setContentTitle(ctx.getString(R.string.n_error_title))
             .setContentText(msg)
             .setStyle(NotificationCompat.BigTextStyle().bigText(msg))
             .setAutoCancel(true)

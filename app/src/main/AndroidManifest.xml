@@ -17,7 +17,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Realify"
+        android:label="@string/app_name"
         android:theme="@style/Theme.Realify">
 
         <activity
@@ -48,7 +48,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Alisveris uygulamasi acikken guvenlik baloncugu gosterir" />
+                android:value="Alisveris uygulamasi acikken Web kontrol dugmesini gosterir" />
         </service>
 
         <service

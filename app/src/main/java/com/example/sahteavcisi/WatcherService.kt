@@ -17,7 +17,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
 /**
- * Ön plandaki uygulamayı izler; hedef bir alışveriş uygulaması açıkken baloncuğu gösterir.
+ * Ön plandaki uygulamayı izler; hedef bir alışveriş uygulaması açıkken 🕸️ Web düğmesini gösterir.
  *
  * Pil: Android'de "şu uygulama açıldı" diye haber veren (push) bir public API yok,
  * o yüzden sorgulama (polling) yapıyoruz. Masrafı düşük tutmak için:
@@ -36,7 +36,7 @@ class WatcherService : Service() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private lateinit var bubble: Bubble
+    private lateinit var web: WebButton
     private var foregroundPkg: String? = null
 
     private val poll = object : Runnable {
@@ -50,7 +50,7 @@ class WatcherService : Service() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
-                Intent.ACTION_SCREEN_OFF -> { handler.removeCallbacks(poll); bubble.hide() }
+                Intent.ACTION_SCREEN_OFF -> { handler.removeCallbacks(poll); web.hide() }
                 Intent.ACTION_SCREEN_ON -> { handler.removeCallbacks(poll); handler.post(poll) }
             }
         }
@@ -64,7 +64,7 @@ class WatcherService : Service() {
             this, Notifs.ID_WATCH, Notifs.watching(this),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         )
-        bubble = Bubble(this) { onBubbleTap() }
+        web = WebButton(this) { onWebTap() }
         ContextCompat.registerReceiver(this, screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -77,10 +77,10 @@ class WatcherService : Service() {
         latestResumedPackage()?.let { if (it != packageName) foregroundPkg = it }
         val pkg = foregroundPkg
         if (AppState.busy || pkg !in TARGET_APPS) {
-            bubble.hide()
+            web.hide()
         } else {
             AppState.lastTarget = pkg
-            bubble.show()
+            web.show()
         }
     }
 
@@ -98,9 +98,9 @@ class WatcherService : Service() {
         return pkg
     }
 
-    private fun onBubbleTap() {
+    private fun onWebTap() {
         AppState.busy = true
-        bubble.hide()   // baloncuk ekran görüntüsüne girmesin
+        web.hide()   // 🕸️ Web ekran görüntüsüne girmesin
         startActivity(
             Intent(this, CaptureActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
@@ -110,7 +110,7 @@ class WatcherService : Service() {
         running = false
         handler.removeCallbacks(poll)
         runCatching { unregisterReceiver(screenReceiver) }
-        bubble.hide()
+        web.hide()
         super.onDestroy()
     }
 

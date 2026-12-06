@@ -31,12 +31,14 @@ export default {
     try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
     const app = String(body.app || "Bilinmeyen uygulama").slice(0, 40);
     const text = String(body.text || "").slice(0, 4000);
+    const lang = body.lang === "tr" ? "tr" : "en";
+    const T = MSG[lang];
     if (!text.trim()) return json({ error: "empty text" }, 400);
 
     // Günlük sınır (Workers AI ücretsiz kotasını aşmamak için)
     const lim = await takeQuota(env);
     if (!lim.ok) {
-      return json({ error: `Günlük kontrol sınırı (${lim.max}) doldu. Yarın (00:00 UTC) tekrar dene.` }, 429);
+      return json({ error: T.limit(lim.max) }, 429);
     }
 
     const meter = newMeter();
@@ -45,8 +47,7 @@ export default {
       // 1) Ekran metninden ürün / satıcı çıkar (küçük model)
       const ent = await extract(env, meter, app, text);
       if (!ent.product && !ent.seller) {
-        const out = result("belirsiz", ent, "Ekranda ürün bulunamadı",
-          "Ekrandan ürün veya satıcı bilgisi çıkarılamadı. Ürün sayfası açıkken tekrar dene.", [], []);
+        const out = result("belirsiz", ent, T.noProductTitle, T.noProductText, [], []);
         out.meta = finishMeter(meter, started, lim);
         log(app, ent, out);
         return json(out);
@@ -70,7 +71,7 @@ export default {
       const otherHits = hits.filter(h => !h.aboutSeller);
 
       // 3) Karar (büyük model)
-      const v = await judge(env, meter, app, ent, sellerHits, otherHits, text);
+      const v = await judge(env, meter, app, ent, sellerHits, otherHits, text, lang);
 
       const levels = normLevels(v.levels);
       let reasons = Array.isArray(v.reasons) ? v.reasons.slice(0, 6).map(String) : [];
@@ -78,11 +79,11 @@ export default {
       // Kural: bu satıcıya özel dış kaynak yoksa satıcı "riskli" olamaz,
       // dış kaynağa dayanan satıcı gerekçeleri de atılır.
       if (sellerHits.length === 0) {
-        reasons = reasons.filter(r => !/^\s*\[Satıcıya dair kaynak\]/i.test(r));
+        reasons = reasons.filter(r => !/^\s*\[(SELLER_SOURCE|Satıcıya dair kaynak)\]/i.test(r));
         if (levels.satici.verdict === "riskli") {
           // Modelin notu dış kaynağa dayanıyor olabilir; kanıt olmadığı için notu da değiştir.
           levels.satici.verdict = "supheli";
-          levels.satici.note = "Bu satıcının adının geçtiği bağımsız bir kaynak bulunamadı; değerlendirme yalnızca ekrandaki bilgilere dayanıyor.";
+          levels.satici.note = T.noSellerSource;
         }
       }
 
@@ -166,7 +167,23 @@ function fmtHits(hits) {
     `[${i + 1}] ${h.title}\nURL: ${h.url}\n${String(h.content || "").slice(0, 450)}`).join("\n\n");
 }
 
-async function judge(env, meter, app, ent, sellerHits, otherHits, screenText) {
+const MSG = {
+  tr: {
+    limit: max => `Günlük kontrol sınırı (${max}) doldu. Yarın (00:00 UTC) tekrar dene.`,
+    noProductTitle: "Ekranda ürün bulunamadı",
+    noProductText: "Ekrandan ürün veya satıcı bilgisi çıkarılamadı. Ürün sayfası açıkken tekrar dene.",
+    noSellerSource: "Bu satıcının adının geçtiği bağımsız bir kaynak bulunamadı; değerlendirme yalnızca ekrandaki bilgilere dayanıyor.",
+  },
+  en: {
+    limit: max => `Daily check limit (${max}) reached. Try again tomorrow (00:00 UTC).`,
+    noProductTitle: "No product found on screen",
+    noProductText: "Couldn't find product or seller details on the screen. Try again with the product page open.",
+    noSellerSource: "No independent source naming this seller was found; the assessment relies only on what's on the screen.",
+  },
+};
+
+async function judge(env, meter, app, ent, sellerHits, otherHits, screenText, lang) {
+  const L = lang === "tr" ? "Türkçe" : "İngilizce (English)";
   return llm(env, meter, env.MODEL_JUDGE || DEFAULT_JUDGE_MODEL, [
     { role: "system", content: "Sen tüketiciyi sahte ürün ve dolandırıcılığa karşı uyaran, temkinli ve dürüst bir asistansın. Sadece verilen kanıtlara dayanırsın, asla bilgi uydurmazsın. Cevabın SADECE JSON olur." },
     { role: "user", content:
@@ -194,6 +211,7 @@ Kurallar:
 - "riskli" demek için somut kanıt gerekir (ör. ekrandaki yorumlarda sahte/gelmedi şikayeti, çok düşük puan, B'de dolandırıcılık şikayeti).
 - Ekranda iyi puan, çok satış, olumlu yorumlar varsa bunları da hesaba kat.
 - Yeterli kanıt yoksa "belirsiz" de. Belirsiz demek yanlış alarm vermekten iyidir.
+- headline, summary, note ve reasons alanlarını ${L} yaz. verdict değerleri ve etiketler aşağıdaki gibi kalır.
 
 Her katmanı AYRI değerlendir:
 - urun: bu ürün sahte/replika/fotoğraftan farklı olabilir mi?
@@ -201,7 +219,7 @@ Her katmanı AYRI değerlendir:
 - platform: SADECE platformun kendisi sahte/dolandırıcı bir site ise "riskli". Etsy, Amazon, Temu gibi bilinen platformlar için "belirsiz" bırak.
 
 JSON:
-{"levels":{"urun":{"verdict":"guvenilir|supheli|riskli|belirsiz","note":"kısa Türkçe"},"satici":{"verdict":"...","note":"..."},"platform":{"verdict":"...","note":"..."}},"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter Türkçe","summary":"2-3 cümle Türkçe özet","reasons":["kısa Türkçe gerekçeler; her birinin başına [Ekran], [Satıcıya dair kaynak] veya [Genel bilgi] yaz"],"sources":["B veya C'den gerçekten kullandığın URL'ler"]}` },
+{"levels":{"urun":{"verdict":"guvenilir|supheli|riskli|belirsiz","note":"kısa (${L})"},"satici":{"verdict":"...","note":"..."},"platform":{"verdict":"...","note":"..."}},"verdict":"guvenilir|supheli|riskli|belirsiz","headline":"en fazla 80 karakter (${L})","summary":"2-3 cümle özet (${L})","reasons":["kısa gerekçeler (${L}); her birinin başına etiket: [SCREEN] ekrandan, [SELLER_SOURCE] B'deki kaynaktan, [GENERAL] genel bilgi"],"sources":["B veya C'den gerçekten kullandığın URL'ler"]}` },
   ], 800);
 }
 

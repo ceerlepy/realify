@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,27 +77,27 @@ class DetailActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = { finish() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Geri", tint = Ink)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Ink)
                 }
                 Logo(30.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("Kontrol sonucu", color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(stringResource(R.string.detail_title), color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             }
 
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
                 Hero(j)
 
-                SectionTitle("İlan")
+                SectionTitle(stringResource(R.string.section_listing))
                 Card {
-                    InfoRow("Ürün", j.optString("product").ifBlank { "—" })
-                    InfoRow("Satıcı", j.optString("seller").ifBlank { "—" })
-                    InfoRow("Uygulama", j.optString("app").ifBlank { "—" })
+                    InfoRow(stringResource(R.string.label_product), j.optString("product").ifBlank { "—" })
+                    InfoRow(stringResource(R.string.label_seller), j.optString("seller").ifBlank { "—" })
+                    InfoRow(stringResource(R.string.label_app), j.optString("app").ifBlank { "—" })
                 }
 
                 j.optJSONObject("levels")?.let { lv ->
-                    SectionTitle("Katmanlar")
+                    SectionTitle(stringResource(R.string.section_layers))
                     Card {
-                        val rows = listOf("urun" to "Ürün", "satici" to "Satıcı", "platform" to "Platform")
+                        val rows = listOf("urun" to stringResource(R.string.label_product), "satici" to stringResource(R.string.label_seller), "platform" to stringResource(R.string.label_platform))
                         rows.forEachIndexed { i, (k, name) ->
                             val o = lv.optJSONObject(k) ?: return@forEachIndexed
                             LevelRow(name, o.optString("verdict"), o.optString("note"))
@@ -107,7 +108,7 @@ class DetailActivity : ComponentActivity() {
 
                 val reasons = j.optJSONArray("reasons")
                 if (reasons != null && reasons.length() > 0) {
-                    SectionTitle("Gerekçeler")
+                    SectionTitle(stringResource(R.string.section_reasons))
                     Card {
                         for (i in 0 until reasons.length()) {
                             ReasonRow(reasons.optString(i))
@@ -117,11 +118,11 @@ class DetailActivity : ComponentActivity() {
                 }
 
                 val sources = j.optJSONArray("sources")
-                SectionTitle("Kaynaklar")
+                SectionTitle(stringResource(R.string.section_sources))
                 Card {
                     if (sources == null || sources.length() == 0) {
                         Text(
-                            "Bu satıcı veya ürün hakkında bağımsız bir kaynak bulunamadı. Değerlendirme ekrandaki bilgilere dayanıyor.",
+                            stringResource(R.string.no_sources),
                             color = Muted, fontSize = 13.sp, lineHeight = 18.sp,
                         )
                     } else {
@@ -134,19 +135,19 @@ class DetailActivity : ComponentActivity() {
                 }
 
                 j.optJSONObject("meta")?.let { m ->
-                    SectionTitle("Teknik detay")
+                    SectionTitle(stringResource(R.string.section_tech))
                     Card {
                         val neurons = m.optDouble("neurons", 0.0)
-                        Meta("Workers AI", "${"%.0f".format(neurons)} neuron" + (if (m.optBoolean("neuronsEstimated")) " (tahmini)" else ""))
-                        Meta("Tavily", "${m.optInt("tavilyQueries")} arama · ${m.optInt("tavilyResults")} sonuç")
-                        Meta("Satıcıya dair kaynak", "${m.optInt("sellerSources")}")
-                        Meta("Bugünkü kullanım", "${m.optInt("checksToday")} / ${m.optInt("dailyLimit")} kontrol")
-                        Meta("Süre", "${"%.1f".format(m.optLong("ms") / 1000.0)} sn")
+                        Meta("Workers AI", stringResource(R.string.tech_neurons, "%.0f".format(neurons)) + (if (m.optBoolean("neuronsEstimated")) stringResource(R.string.tech_estimated) else ""))
+                        Meta("Tavily", stringResource(R.string.tech_tavily_val, m.optInt("tavilyQueries"), m.optInt("tavilyResults")))
+                        Meta(stringResource(R.string.tech_seller_sources), "${m.optInt("sellerSources")}")
+                        Meta(stringResource(R.string.tech_today), stringResource(R.string.tech_today_val, m.optInt("checksToday"), m.optInt("dailyLimit")))
+                        Meta(stringResource(R.string.tech_time), stringResource(R.string.tech_time_val, "%.1f".format(m.optLong("ms") / 1000.0)))
                     }
                 }
 
                 Text(
-                    "Bu otomatik bir değerlendirmedir, kesin hüküm değildir. Kaynakları kendin de kontrol et.",
+                    stringResource(R.string.disclaimer),
                     color = Muted, fontSize = 11.sp, lineHeight = 15.sp,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 28.dp),
                 )
@@ -170,7 +171,7 @@ class DetailActivity : ComponentActivity() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon(v), null, tint = st.fg, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(10.dp))
-                Text(st.label.uppercase(), color = st.fg, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Text(stringResource(st.label).uppercase(), color = st.fg, fontSize = 22.sp, fontWeight = FontWeight.Black)
             }
             j.optString("headline").takeIf { it.isNotBlank() }?.let {
                 Spacer(Modifier.height(8.dp))
@@ -199,7 +200,7 @@ class DetailActivity : ComponentActivity() {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(st.fg))
                 Spacer(Modifier.width(8.dp))
                 Text(name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                Chip(st.short, st.fg, st.bg)
+                Chip(stringResource(st.short), st.fg, st.bg)
             }
             if (note.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
@@ -215,9 +216,9 @@ class DetailActivity : ComponentActivity() {
         val text = if (m != null) raw.substring(m.range.last + 1) else raw
         Column(Modifier.padding(vertical = 8.dp)) {
             when {
-                tag.startsWith("ekran") -> Chip("Ekrandan", Brand, PaleBrand)
-                tag.startsWith("satıcı") || tag.startsWith("satici") -> Chip("Satıcıya dair kaynak", Orange, PaleOrange)
-                tag.isNotBlank() -> Chip("Genel bilgi", Muted, Neutral)
+                tag.startsWith("screen") || tag.startsWith("ekran") -> Chip(stringResource(R.string.tag_screen), Brand, PaleBrand)
+                tag.startsWith("seller") || tag.startsWith("satıcı") || tag.startsWith("satici") -> Chip(stringResource(R.string.tag_seller), Orange, PaleOrange)
+                tag.isNotBlank() -> Chip(stringResource(R.string.tag_general), Muted, Neutral)
             }
             if (tag.isNotBlank()) Spacer(Modifier.height(5.dp))
             Text(text, color = Ink, fontSize = 14.sp, lineHeight = 19.sp)
@@ -242,8 +243,8 @@ class DetailActivity : ComponentActivity() {
                 Text(host, color = Muted, fontSize = 12.sp)
             }
             Spacer(Modifier.width(8.dp))
-            if (s.optBoolean("aboutSeller")) Chip("Bu satıcı", Orange, PaleOrange)
-            else Chip("Genel", Muted, Neutral)
+            if (s.optBoolean("aboutSeller")) Chip(stringResource(R.string.chip_this_seller), Orange, PaleOrange)
+            else Chip(stringResource(R.string.chip_general), Muted, Neutral)
         }
     }
 

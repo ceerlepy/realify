@@ -1,6 +1,8 @@
 package com.example.sahteavcisi
 
+import android.content.Context
 import org.json.JSONObject
+import java.util.Locale
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -9,8 +11,10 @@ import java.net.URL
  * Worker: Workers AI ile ürün/satıcıyı çıkarır, Tavily ile Reddit, Trustpilot vb. arar, karar verir.
  */
 object Analyzer {
-    fun analyze(app: String, screenText: String): JSONObject {
-        val body = JSONObject().put("app", app).put("text", screenText.take(4000))
+    fun analyze(ctx: Context, app: String, screenText: String): JSONObject {
+        // Sonuç metinleri cihaz diline göre: Türkçe cihazda TR, diğerlerinde EN
+        val lang = if (Locale.getDefault().language == "tr") "tr" else "en"
+        val body = JSONObject().put("app", app).put("text", screenText.take(4000)).put("lang", lang)
         val conn = (URL(BuildConfig.API_URL + "/check").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
@@ -26,7 +30,7 @@ object Analyzer {
         conn.disconnect()
         if (code !in 200..299) {
             val msg = runCatching { JSONObject(raw).optString("error") }.getOrNull()
-            throw IllegalStateException("Sunucu hatası $code: ${(msg ?: raw).take(200)}")
+            throw IllegalStateException(ctx.getString(R.string.err_server, code, (msg ?: raw).take(200)))
         }
         return JSONObject(raw)
     }

@@ -57,11 +57,11 @@ class CaptureService : Service() {
         val data: Intent? = if (Build.VERSION.SDK_INT >= 33)
             intent?.getParcelableExtra(EXTRA_DATA, Intent::class.java)
         else @Suppress("DEPRECATION") intent?.getParcelableExtra(EXTRA_DATA)
-        if (data == null) { finishWithError("Ekran yakalama izni alınamadı"); return START_NOT_STICKY }
+        if (data == null) { finishWithError(getString(R.string.err_capture_perm)); return START_NOT_STICKY }
 
         val mpm = getSystemService(MediaProjectionManager::class.java)
         val mp = try { mpm.getMediaProjection(code, data) } catch (e: Exception) { null }
-        if (mp == null) { finishWithError("Ekran yakalama başlatılamadı"); return START_NOT_STICKY }
+        if (mp == null) { finishWithError(getString(R.string.err_capture_start)); return START_NOT_STICKY }
         projection = mp
         // Android 14+: createVirtualDisplay'den önce callback kaydı zorunlu
         mp.registerCallback(object : MediaProjection.Callback() {
@@ -90,7 +90,7 @@ class CaptureService : Service() {
             val img = r.acquireLatestImage()
             if (img == null) {
                 if (attempt < 8) grab(r, w, h, attempt + 1)
-                else finishWithError("Ekran görüntüsü alınamadı")
+                else finishWithError(getString(R.string.err_screenshot))
                 return@postDelayed
             }
             val plane = img.planes[0]
@@ -109,9 +109,9 @@ class CaptureService : Service() {
         try {
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             val text = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0))).text
-            if (text.isBlank()) throw IllegalStateException("Ekranda okunabilir metin bulunamadı")
-            val app = TARGET_APPS[AppState.lastTarget] ?: "Bilinmeyen uygulama"
-            val result = Analyzer.analyze(app, text)
+            if (text.isBlank()) throw IllegalStateException(getString(R.string.err_no_text))
+            val app = TARGET_APPS[AppState.lastTarget] ?: getString(R.string.unknown_app)
+            val result = Analyzer.analyze(this@CaptureService, app, text)
                 .put("app", app).put("ts", System.currentTimeMillis())
             Notifs.result(this@CaptureService, result)
         } catch (e: Exception) {

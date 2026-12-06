@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,16 +89,16 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         val battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         return listOf(
-            Step("Kullanım erişimi", "Alışveriş uygulaması açıldığında anlamak için", Perms.usageAccess(this), false) {
+            Step(getString(R.string.step_usage_title), getString(R.string.step_usage_hint), Perms.usageAccess(this), false) {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             },
-            Step("Üstte gösterme", "🕸️ düğmesini uygulamanın üstünde göstermek için", Perms.overlay(this), false) {
+            Step(getString(R.string.step_overlay_title), getString(R.string.step_overlay_hint), Perms.overlay(this), false) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             },
-            Step("Bildirimler", "Sonucu bildirim olarak göstermek için", notif, false) {
+            Step(getString(R.string.step_notif_title), getString(R.string.step_notif_hint), notif, false) {
                 if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
             },
-            Step("Pil muafiyeti", "Arka planda kapanmaması için (önerilir)", battery, true) {
+            Step(getString(R.string.step_battery_title), getString(R.string.step_battery_hint), battery, true) {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
             },
         )
@@ -124,7 +125,7 @@ class MainActivity : ComponentActivity() {
             item { Hero(running, ready, quota) }
 
             if (!ready || steps.any { !it.ok }) {
-                item { SectionTitle("Kurulum") }
+                item { SectionTitle(stringResource(R.string.section_setup)) }
                 item {
                     Card {
                         steps.forEachIndexed { i, s ->
@@ -135,14 +136,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            item { SectionTitle("Son kontroller") }
+            item { SectionTitle(stringResource(R.string.section_recent)) }
             if (history.isEmpty()) {
                 item {
                     Card {
-                        Text("Henüz kontrol yok", fontWeight = FontWeight.Bold, color = Ink)
+                        Text(stringResource(R.string.empty_title), fontWeight = FontWeight.Bold, color = Ink)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Etsy, Amazon veya Temu'da bir ilan aç, sağ üstteki 🕸️ düğmesine dokun. Sonuç burada ve bildirimde görünür.",
+                            stringResource(R.string.empty_text),
                             color = Muted, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -158,17 +159,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            item { SectionTitle("Nasıl çalışır") }
+            item { SectionTitle(stringResource(R.string.section_how)) }
             item {
                 Card {
-                    HowRow("1", "İlanı aç", "Alışveriş uygulamasında ürün sayfasına gel.")
-                    HowRow("2", "🕸️ düğmesine dokun", "Ekranın tek bir görüntüsü alınır, metni telefonda okunur.")
-                    HowRow("3", "Sonucu gör", "Ürün, satıcı ve platform ayrı ayrı değerlendirilir; kaynaklarıyla birlikte.")
+                    HowRow("1", stringResource(R.string.how1_title), stringResource(R.string.how1_text))
+                    HowRow("2", stringResource(R.string.how2_title), stringResource(R.string.how2_text))
+                    HowRow("3", stringResource(R.string.how3_title), stringResource(R.string.how3_text))
                 }
             }
             item {
                 Text(
-                    "Realify otomatik bir değerlendirme yapar; kesin hüküm değildir. Kaynakları kendin de kontrol et.",
+                    stringResource(R.string.disclaimer),
                     color = Muted, fontSize = 11.sp, lineHeight = 15.sp,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp, bottom = 28.dp),
                 )
@@ -183,7 +184,7 @@ class MainActivity : ComponentActivity() {
             Spacer(Modifier.width(12.dp))
             Column {
                 Text("Realify", style = androidx.compose.material3.MaterialTheme.typography.titleLarge, color = Ink)
-                Text("Sahte ürün ve dolandırıcı satıcı kontrolü", color = Muted, fontSize = 13.sp)
+                Text(stringResource(R.string.tagline), color = Muted, fontSize = 13.sp)
             }
         }
     }
@@ -204,26 +205,26 @@ class MainActivity : ComponentActivity() {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (running) "KORUMA AÇIK" else "KORUMA KAPALI",
+                    stringResource(if (running) R.string.status_on else R.string.status_off),
                     color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
                 )
                 Spacer(Modifier.weight(1f))
                 quota?.let { (u, m) ->
-                    Text("Bugün $u/$m kontrol", color = Color(0xCCFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.quota_today, u, m), color = Color(0xCCFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(10.dp))
             Text(
                 when {
-                    running -> "Alışveriş uygulamalarında 🕸️ düğmesi hazır"
-                    ready -> "Korumayı başlatmaya hazırsın"
-                    else -> "Başlamak için kurulumu tamamla"
+                    running -> stringResource(R.string.hero_running)
+                    ready -> stringResource(R.string.hero_ready)
+                    else -> stringResource(R.string.hero_setup)
                 },
                 color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black, lineHeight = 24.sp,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Etsy, Amazon, Temu, AliExpress, SHEIN, eBay ve Trendyol'da çalışır.",
+                stringResource(R.string.hero_apps),
                 color = Color(0xCCFFFFFF), fontSize = 13.sp,
             )
             Spacer(Modifier.height(14.dp))
@@ -240,7 +241,7 @@ class MainActivity : ComponentActivity() {
                 ),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
-                Text(if (running) "Korumayı durdur" else "Korumayı başlat", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(stringResource(if (running) R.string.btn_stop else R.string.btn_start), fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
         }
     }
@@ -264,8 +265,8 @@ class MainActivity : ComponentActivity() {
                 Text(s.hint, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
             }
             Spacer(Modifier.width(8.dp))
-            if (s.ok) Chip("Tamam", SignalGreen, PaleSignalGreen)
-            else Chip("İzin ver", Brand, PaleBrand)
+            if (s.ok) Chip(stringResource(R.string.chip_done), SignalGreen, PaleSignalGreen)
+            else Chip(stringResource(R.string.chip_grant), Brand, PaleBrand)
         }
     }
 
@@ -285,14 +286,14 @@ class MainActivity : ComponentActivity() {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    h.optString("product").ifBlank { "Bilinmeyen ürün" },
+                    h.optString("product").ifBlank { stringResource(R.string.unknown_product) },
                     color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.width(8.dp))
-            Chip(st.short, st.fg, st.bg)
+            Chip(stringResource(st.short), st.fg, st.bg)
             Icon(Icons.Filled.KeyboardArrowRight, null, tint = Muted, modifier = Modifier.size(20.dp))
         }
     }

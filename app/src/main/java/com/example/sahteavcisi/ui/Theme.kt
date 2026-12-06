@@ -126,11 +126,11 @@ fun Chip(text: String, fg: Color, bg: Color) {
     }
 }
 
-data class VerdictStyle(val label: String, val short: String, val fg: Color, val bg: Color)
+data class VerdictStyle(val label: Int, val short: Int, val fg: Color, val bg: Color)
 
 fun verdictStyle(v: String?): VerdictStyle = when (v) {
-    "riskli" -> VerdictStyle("Riskli", "Riskli", Red, PaleRed)
-    "supheli" -> VerdictStyle("Şüpheli", "Şüpheli", Orange, PaleOrange)
-    "guvenilir" -> VerdictStyle("Sorun bulunamadı", "Temiz", SignalGreen, PaleSignalGreen)
-    else -> VerdictStyle("Belirsiz", "Belirsiz", Muted, Neutral)
+    "riskli" -> VerdictStyle(R.string.v_risky, R.string.v_risky, Red, PaleRed)
+    "supheli" -> VerdictStyle(R.string.v_suspicious, R.string.v_suspicious, Orange, PaleOrange)
+    "guvenilir" -> VerdictStyle(R.string.v_clean, R.string.v_clean_short, SignalGreen, PaleSignalGreen)
+    else -> VerdictStyle(R.string.v_unknown, R.string.v_unknown, Muted, Neutral)
 }
