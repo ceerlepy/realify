@@ -197,11 +197,17 @@ Use empty strings when unknown. Do not invent.` },
   };
 }
 
-// Etsy mağaza adları boşluksuz, harf/rakam; yorum sayfası adresi sabit
+// Ekrandaki satıcı adından kurulabilen yorum sayfaları.
+// Etsy: mağaza adı boşluksuz harf/rakam; eBay: kullanıcı adıyla feedback profili.
+// Amazon, Temu, AliExpress, SHEIN, Trendyol satıcı sayfası ekranda görünmeyen bir ID ister;
+// onlarda aramanın platformda bulduğu sayfa okunur.
 function shopReviewUrls(app, seller) {
   const name = String(seller || "").trim();
   if (app === "Etsy" && /^[A-Za-z0-9]{3,30}$/.test(name)) {
     return [`https://www.etsy.com/shop/${name}/reviews`, `https://www.etsy.com/shop/${name}/reviews?page=2`];
+  }
+  if (app === "eBay" && /^[A-Za-z0-9._-]{3,64}$/.test(name)) {
+    return [`https://www.ebay.com/fdbk/feedback_profile/${encodeURIComponent(name.toLowerCase())}`];
   }
   return [];
 }
