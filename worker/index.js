@@ -548,6 +548,16 @@ async function probeCompare(env, body) {
     "(same model/design, possibly different photo, angle, background or watermark) or a DIFFERENT product? " +
     "Ignore shop branding and text overlays. Reply ONLY JSON: {\"same\": true|false, \"confidence\": 0-100, \"reason\": \"short\"}";
   const out = [];
+  // Her görseli tek cümleyle tarif et (seçilen görsel gerçekten ürün mü, kontrol için)
+  for (const d of body.describe || []) {
+    try {
+      const uri = await toDataUri(d.url);
+      const res = await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", { messages: [{ role: "user", content: [
+        { type: "text", text: "Describe the main product in this image in one short sentence." },
+        { type: "image_url", image_url: { url: uri } }] }], max_tokens: 60, temperature: 0 });
+      out.push({ label: "DESCRIBE " + d.label, answer: String(typeof res.response === "string" ? res.response : JSON.stringify(res.response)).slice(0, 200) });
+    } catch (e) { out.push({ label: "DESCRIBE " + d.label, error: e.message }); }
+  }
   for (const p of body.pairs || []) {
     let a, b;
     try { a = await toDataUri(p.a); b = await toDataUri(p.b); } catch (e) { out.push({ label: p.label, error: e.message }); continue; }
