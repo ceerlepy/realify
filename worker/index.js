@@ -90,7 +90,8 @@ export default {
       // Satıcının mağaza / yorum sayfasının metni (gerçek müşteri yorumları)
       let pages = direct;
       if (pages.length === 0 && platformDomains) {
-        // Etsy dışı: arama platformda satıcının sayfasını bulduysa onu oku
+        // Kurduğumuz adres çalışmadıysa (Etsy adres yapısını değiştirdiyse) ya da Etsy dışıysa:
+        // aramanın platformda bulduğu satıcı sayfasını oku
         const shopHit = sellerHits.find(h => platformDomains.some(d => h.url.includes(d)));
         if (shopHit) pages = await tavilyExtract(env, meter, [shopHit.url]);
       }
