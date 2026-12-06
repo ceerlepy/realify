@@ -19,8 +19,20 @@ jobs:
           secrets: |
             TAVILY_API_KEY
             APP_TOKEN
+            CF_API_TOKEN
+            CF_ACCOUNT_ID
         env:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           APP_TOKEN: ${{ secrets.REALIFY_APP_TOKEN }}
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: URL Scanner token (varsa)
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          URLSCAN: ${{ secrets.CLOUDFLARE_URLSCAN_TOKEN }}
+        run: |
+          if [ -n "$URLSCAN" ]; then echo "$URLSCAN" | npx --yes wrangler@3 secret put URLSCAN_TOKEN; echo "URL Scanner token eklendi"; else echo "CLOUDFLARE_URLSCAN_TOKEN yok, URL Scanner kapali"; fi
       - name: Health check
         run: curl -fsS https://realify-api.veyseltosun-vt.workers.dev/health

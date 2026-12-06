@@ -22,6 +22,8 @@ const PLATFORM_DOMAINS = {
 const NEURON_RATES = {
   "@cf/meta/llama-3.1-8b-instruct-fp8-fast": [4119, 34868],
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast": [26668, 204805],
+  "@cf/meta/llama-4-scout-17b-16e-instruct": [24545, 77273],
+  "@cf/mistralai/mistral-small-3.1-24b-instruct": [31876, 50488],
 };
 const DEFAULT_EXTRACT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 const DEFAULT_JUDGE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -30,22 +32,9 @@ const VERDICTS = ["guvenilir", "supheli", "riskli", "belirsiz"];
 const SEVERITY = { belirsiz: 0, guvenilir: 1, supheli: 2, riskli: 3 };
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname === "/health") return json({ ok: true });
-    if (req.method === "POST" && url.pathname === "/probe/vision") {
-      // GEÇİCİ TEST: görsel modellerin yapay zekâ görselini ayırt edip edemediğini ölçer (token korumalı)
-      if (!env.APP_TOKEN || req.headers.get("authorization") !== `Bearer ${env.APP_TOKEN}`) return json({ error: "unauthorized" }, 401);
-      return json(await probeVision(env, await req.json()));
-    }
-    if (req.method === "POST" && url.pathname === "/probe/compare") {
-      if (!env.APP_TOKEN || req.headers.get("authorization") !== `Bearer ${env.APP_TOKEN}`) return json({ error: "unauthorized" }, 401);
-      return json(await probeCompare(env, await req.json()));
-    }
-    if (req.method === "POST" && url.pathname === "/probe/og") {
-      if (!env.APP_TOKEN || req.headers.get("authorization") !== `Bearer ${env.APP_TOKEN}`) return json({ error: "unauthorized" }, 401);
-      return json(await probeOg(env, await req.json()));
-    }
     if (req.method !== "POST" || url.pathname !== "/check") return json({ error: "not found" }, 404);
 
     const auth = req.headers.get("authorization") || "";
@@ -53,8 +42,11 @@ export default {
 
     let body;
     try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
-    const link = normLink(body.link);          // ilanın linki (paylaş / pano / yapıştır); yoksa null
-    const app = (link && link.app) || String(body.app || "Bilinmeyen uygulama").slice(0, 40);
+    const link = normLink(body.link);          // ilanın / sitenin linki (paylaş / pano / yapıştır); yoksa null
+    const app = (link && link.app) || String(body.app || "Web").slice(0, 40);
+    // Ekran görüntüsü (uygulama küçültüp gönderir): dropshipping görsel eşleştirmesi ve yapay zekâ görsel sinyali için
+    let image = typeof body.image === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(body.image) && body.image.length < 700000 ? body.image : null;
+    let imageName = "";
     const text = String(body.text || "").slice(0, 4000);
     const lang = body.lang === "tr" ? "tr" : "en";
     const T = MSG[lang];
@@ -71,9 +63,21 @@ export default {
     try {
       // 0) Link varsa ilan sayfasının kendisini oku (ürün, fiyat, satıcı ve satıcının profil linki orada)
       let listing = null;
+      // Sitenin alan adı: link platform dışıysa linkten, tarayıcı / sosyal medyada ekrandan (adres çubuğu, reklam metni)
+      const domain = await siteDomain(env, link, text, app);
+      const site = domain && !isBigSite(domain) ? domain : null;
+      const siteP = site ? siteCheck(env, ctx, meter, site, lang) : Promise.resolve(null);
       if (link) {
-        const lp = await tavilyExtract(env, meter, [link.href], "listing");
+        const [lp, page] = await Promise.all([
+          tavilyExtract(env, meter, [link.href], "listing"),
+          // Bağımsız mağazada ilan görselini (og:image) sayfadan al; büyük platformlar Worker'ı engelliyor (test edildi)
+          !image && site ? fetchOg(link.href) : Promise.resolve(null),
+        ]);
         if (lp[0]) listing = lp[0];
+        if (page && page.image) {
+          imageName = page.image.split("?")[0].split("/").pop();
+          image = await toDataUri(page.image).catch(() => null);
+        }
       }
       const evidenceText = [
         text,
@@ -82,9 +86,11 @@ export default {
 
       // 1) Ekran / ilan metninden ürün / satıcı çıkar (küçük model)
       const ent = await extract(env, meter, app, evidenceText);
+      if (site && !ent.seller) ent.seller = site;   // bağımsız mağazada satıcı sitenin kendisidir
+      const needLink = WEB_APPS.includes(app) && !site;
       if (!ent.product && !ent.seller) {
-        const out = result("belirsiz", ent, T.noProductTitle, T.noProductText, [], []);
-        out.meta = finishMeter(meter, started, lim);
+        const out = result("belirsiz", ent, T.noProductTitle, needLink ? T.needLinkText : T.noProductText, [], []);
+        out.meta = finishMeter(meter, started, lim, { needLink });
         log(app, ent, out);
         return json(out);
       }
@@ -104,6 +110,10 @@ export default {
       // Satıcının yorum sayfası: önce ilan sayfasındaki satıcı linkinden (kesin), yoksa ekrandaki addan kur
       const fromListing = listing ? sellerUrlsFromListing(app, link.host, listing.raw) : [];
       const directUrls = fromListing.length ? fromListing : shopReviewUrls(app, ent.seller);
+      // Dropshipping (aynı ürün AliExpress'te) ve yapay zekâ görsel sinyali aramalarla paralel çalışır
+      const onCheapSource = app === "AliExpress" || app === "Temu";
+      const dropP = image && ent.product && !onCheapSource ? dropship(env, meter, ent, image).catch(e => ({ error: e.message })) : Promise.resolve(null);
+      const aiP = image ? aiImageSignal(env, meter, image, imageName).catch(() => null) : Promise.resolve(null);
       const [r1, r2, direct] = await Promise.all([
         tavily(env, meter, qShop, platformDomains),
         tavily(env, meter, qRep, repDomains),
@@ -137,7 +147,12 @@ export default {
       }
 
       // 3) Karar (büyük model)
-      const v = await judge(env, meter, app, ent, sellerHits, otherHits, evidenceText, lang, pages);
+      const [siteRes, drop, aiSig] = await Promise.all([siteP, dropP, aiP]);
+      const extraEvidence = [
+        siteRes ? `SİTE (${site}): ${siteRes.note}` : "",
+        drop && drop.match ? `DROPSHIPPING: ekrandaki ürünün görseli AliExpress'teki bir ilanla iki ayrı görsel modelce AYNI ürün olarak eşleşti.${drop.priceText ? " AliExpress arama sonuçlarındaki fiyatlar: " + drop.priceText + "." : ""}` : "",
+      ].filter(Boolean).join("\n");
+      const v = await judge(env, meter, app, ent, sellerHits, otherHits, evidenceText, lang, pages, extraEvidence);
 
       const levels = normLevels(v.levels);
       let reasons = Array.isArray(v.reasons) ? v.reasons.slice(0, 6).map(String) : [];
@@ -166,14 +181,36 @@ export default {
       }
 
       // Genel karar: ürün ve satıcı katmanlarının en kötüsü (platform ayrı gösterilir)
-      let verdict = worst([levels.urun.verdict, levels.satici.verdict]);
+      const checks = {};
+      if (siteRes) {
+        checks.site = siteRes;
+        levels.site = { verdict: siteRes.verdict, note: siteRes.note };
+        delete levels.platform;   // bağımsız sitede "platform" sitenin kendisi; ayrı katman gereksiz
+      }
+      if (drop && !drop.error) {
+        checks.origin = drop;
+        levels.kaynak = drop.match
+          ? { verdict: "supheli", note: T.dropMatch(drop.priceText, ent.price) }
+          : { verdict: "belirsiz", note: T.dropNone };
+      }
+      if (aiSig) {
+        checks.images = aiSig;
+        levels.gorsel = { verdict: aiSig.flag ? "supheli" : "belirsiz", note: aiSig.flag ? (aiSig.byName ? T.aiName : T.aiModel) : T.aiNone };
+      }
+      // Yapay zekâ görsel sinyali yardımcıdır: genel kararı tek başına değiştirmez
+      let verdict = worst([levels.urun.verdict, levels.satici.verdict, levels.site && levels.site.verdict, levels.kaynak && levels.kaynak.verdict].filter(Boolean));
       if (verdict === "belirsiz" && VERDICTS.includes(v.verdict) && v.verdict !== "riskli") verdict = v.verdict;
 
       const out = result(verdict, ent, v.headline, v.summary, reasons, sources);
       out.levels = levels;
+      out.checks = checks;
+      out.domain = site || "";
+      out.price = ent.price || "";
       out.meta = finishMeter(meter, started, lim, {
         sellerSources: sellerHits.length, otherSources: otherHits.length,
         linkUsed: !!link, listingRead: !!listing, sellerPageFromLink: fromListing.length > 0,
+        needLink: needLink || (!link && !WEB_APPS.includes(app) && !ent.seller),
+        imageSent: !!image, siteCached: !!(siteRes && siteRes.cached),
       });
       log(app, ent, out);
       return json(out);
@@ -223,13 +260,14 @@ OCR text:
 """
 ${text}
 """
-Return JSON: {"product": "short product name", "brand": "brand or empty", "seller": "shop/seller name exactly as written on screen, or empty"}.
+Return JSON: {"product": "short product name", "brand": "brand or empty", "seller": "shop/seller name exactly as written on screen, or empty", "price": "the product's price exactly as written with currency, or empty"}.
 Use empty strings when unknown. Do not invent.` },
   ], 200);
   return {
     product: String(out.product || "").slice(0, 120),
     brand: String(out.brand || "").slice(0, 60),
     seller: String(out.seller || "").slice(0, 80),
+    price: String(out.price || "").slice(0, 30),
   };
 }
 
@@ -251,9 +289,8 @@ function normLink(v) {
     if (u.protocol !== "https:" && u.protocol !== "http:") return null;
     const host = u.hostname.toLowerCase();
     const hit = LINK_HOSTS.find(([re]) => re.test(host));
-    if (!hit) return null;
     u.protocol = "https:";
-    return { href: u.toString().slice(0, 600), host, app: hit[1] };
+    return { href: u.toString().slice(0, 600), host, app: hit ? hit[1] : null };
   } catch { return null; }
 }
 
@@ -345,16 +382,36 @@ const MSG = {
     noProductTitle: "Ekranda ürün bulunamadı",
     noProductText: "Ekrandan ürün veya satıcı bilgisi çıkarılamadı. Ürün sayfası açıkken tekrar dene.",
     noSellerSource: "Bu satıcının adının geçtiği bağımsız bir kaynak bulunamadı; değerlendirme yalnızca ekrandaki bilgilere dayanıyor.",
+    needLinkText: "Ekranda sitenin adresi görünmüyor. Reklamdaki siteyi açıp 🕸️ Web'e bas ya da ⋯ → Paylaş → Realify ile linki gönder.",
+    dropMatch: (p, mine) => `Aynı ürün AliExpress'te satılıyor (iki görsel model aynı ürün dedi).${p ? " AliExpress fiyatları: " + p + "." : ""}${mine ? " Buradaki fiyat: " + mine + "." : ""} Dropshipping olabilir.`,
+    dropNone: "AliExpress'te aynı ürün bulunamadı (benzerler aynı sayılmadı).",
+    aiName: "Görselin dosya adı bir yapay zekâ aracını işaret ediyor (ör. ChatGPT). Fotoğraf gerçek ürün olmayabilir.",
+    aiModel: "Ürün görselinde yapay zekâ izleri olabilir. Bu yardımcı bir sinyal, kesin değil.",
+    aiNone: "Belirgin yapay zekâ izi görülmedi. Bu, görselin gerçek olduğu anlamına gelmez.",
+    site: { age: d => `Alan adı ${d} önce alınmış`, ageUnknown: "Alan adının yaşı öğrenilemedi",
+      ranked: b => `Cloudflare Radar'da ilk ${b} site arasında`, unranked: "Cloudflare Radar'da ilk 200 bin site arasında değil",
+      tp: (sc, n) => `Trustpilot: ${sc}/5${n ? " (" + n + " yorum)" : ""}`, tpNone: "Trustpilot'ta bu alan adının sayfası yok",
+      scanBad: "Cloudflare URL Scanner zararlı buldu", days: n => n < 60 ? `${n} gün` : n < 730 ? `${Math.round(n / 30)} ay` : `${Math.round(n / 365)} yıl` },
   },
   en: {
     limit: max => `Daily check limit (${max}) reached. Try again tomorrow (00:00 UTC).`,
     noProductTitle: "No product found on screen",
     noProductText: "Couldn't find product or seller details on the screen. Try again with the product page open.",
     noSellerSource: "No independent source naming this seller was found; the assessment relies only on what's on the screen.",
+    needLinkText: "The site's address isn't visible. Open the advertised site and tap 🕸️ Web, or send the link with ⋯ → Share → Realify.",
+    dropMatch: (p, mine) => `The same product is sold on AliExpress (two image models agreed it's the same item).${p ? " AliExpress prices: " + p + "." : ""}${mine ? " Price here: " + mine + "." : ""} Possibly dropshipped.`,
+    dropNone: "The same product wasn't found on AliExpress (similar items weren't counted as the same).",
+    aiName: "The image's file name points to an AI tool (e.g. ChatGPT). The photo may not show a real product.",
+    aiModel: "The product image may show signs of AI generation. This is a helper signal, not proof.",
+    aiNone: "No obvious signs of AI generation. That doesn't prove the image is real.",
+    site: { age: d => `Domain registered ${d} ago`, ageUnknown: "Couldn't get the domain's age",
+      ranked: b => `In Cloudflare Radar's top ${b} sites`, unranked: "Not in Cloudflare Radar's top 200k sites",
+      tp: (sc, n) => `Trustpilot: ${sc}/5${n ? " (" + n + " reviews)" : ""}`, tpNone: "No Trustpilot page for this domain",
+      scanBad: "Cloudflare URL Scanner flagged it as malicious", days: n => n < 60 ? `${n} days` : n < 730 ? `${Math.round(n / 30)} months` : `${Math.round(n / 365)} years` },
   },
 };
 
-async function judge(env, meter, app, ent, sellerHits, otherHits, screenText, lang, pages = []) {
+async function judge(env, meter, app, ent, sellerHits, otherHits, screenText, lang, pages = [], extra = "") {
   const L = lang === "tr" ? "Türkçe" : "İngilizce (English)";
   return llm(env, meter, env.MODEL_JUDGE || DEFAULT_JUDGE_MODEL, [
     { role: "system", content: "Sen tüketiciyi sahte ürün ve dolandırıcılığa karşı uyaran, temkinli ve dürüst bir asistansın. Sadece verilen kanıtlara dayanırsın, asla bilgi uydurmazsın. Cevabın SADECE JSON olur." },
@@ -374,6 +431,9 @@ ${sellerHits.length ? fmtHits(sellerHits) : "(yok — bu satıcının adının g
 
 D) SATICININ PLATFORMDAKİ MAĞAZA / YORUM SAYFASI (gerçek müşteri yorumları, en yeniler; en güçlü kanıt):
 ${pages.length ? pages.map(p => `URL: ${p.url}\n${p.text}`).join("\n\n---\n\n") : "(okunamadı)"}
+
+E) OTOMATİK KONTROLLER (alan adı kaydı, Cloudflare Radar, Trustpilot, görsel eşleştirme — ölçülmüş gerçek veriler):
+${extra || "(yok)"}
 
 C) DİĞER DIŞ KAYNAKLAR (satıcının adı GEÇMİYOR — platform geneli, benzer ürünler veya başka satıcılar):
 ${otherHits.length ? fmtHits(otherHits) : "(yok)"}
@@ -401,6 +461,7 @@ Kurallar:
 Her katmanı AYRI değerlendir:
 - urun: bu ürün sahte/replika/fotoğraftan farklı olabilir mi?
 - satici: bu satıcı/mağaza güvenilir mi?
+- E'deki site verileri sitenin kendisi için güçlü kanıttır (çok yeni alan adı + hiç bilinmeyen site = yüksek risk). Dropshipping eşleşmesi varsa ürünün asıl kaynağını ve fiyat farkını özette belirt; dropshipping tek başına dolandırıcılık değildir.
 - platform: SADECE platformun kendisi sahte/dolandırıcı bir site ise "riskli". Etsy, Amazon, Temu gibi bilinen platformlar için "belirsiz" bırak.
 
 JSON:
@@ -448,7 +509,7 @@ function newMeter() {
       let tout = usage && Number(usage.completion_tokens);
       if (!Number.isFinite(tin) || !Number.isFinite(tout)) {
         // usage dönmezse kaba tahmin: ~4 karakter = 1 token
-        tin = Math.ceil(messages.map(m => m.content).join("").length / 4);
+        tin = Math.ceil(messages.map(m => typeof m.content === "string" ? m.content : "").join("").length / 4) + 1000;
         tout = Math.ceil(String(typeof output === "string" ? output : JSON.stringify(output || "")).length / 4);
         this.estimated = true;
       }
@@ -470,6 +531,7 @@ function finishMeter(m, started, lim, extra = {}) {
     pagesRead: m.extractOk,
     // Tavily: basic arama 1 kredi; her 5 başarılı sayfa çıkarımı 1 kredi
     tavilyCredits: Math.round((m.tavilyQueries + m.extractOk / 5) * 10) / 10,
+    visionCalls: m.visionCalls || 0,
     checksToday: lim.used, dailyLimit: lim.max,
     ms: Date.now() - started,
     ...extra,
@@ -500,6 +562,16 @@ async function takeQuota(env) {
 export class DailyLimiter {
   constructor(state) { this.state = state; }
   async fetch(req) {
+    const u = new URL(req.url);
+    if (u.pathname === "/cache/get") {
+      const v = await this.state.storage.get("c:" + u.searchParams.get("k"));
+      return Response.json(v && v.exp > Date.now() ? v.val : null);
+    }
+    if (u.pathname === "/cache/put") {
+      const ttl = Number(u.searchParams.get("ttl") || 86400);
+      await this.state.storage.put("c:" + u.searchParams.get("k"), { exp: Date.now() + ttl * 1000, val: await req.json() });
+      return Response.json({ ok: true });
+    }
     const max = Number(new URL(req.url).searchParams.get("max") || 40);
     const day = new Date().toISOString().slice(0, 10);
     const key = "count:" + day;
@@ -510,99 +582,246 @@ export class DailyLimiter {
   }
 }
 
-// ---- GEÇİCİ: görsel model testi ----
-async function probeVision(env, body) {
-  const prompt = 'Is this image AI-generated (synthetic, e.g. Midjourney/Stable Diffusion/DALL-E) or a real camera photograph? ' +
-    'Look for AI artifacts: impossible details, melted text, too-perfect lighting, inconsistent shadows, unnatural textures. ' +
-    'Reply ONLY JSON: {"ai": true|false, "confidence": 0-100, "reason": "short"}';
-  const out = [];
-  for (const img of body.images || []) {
-    const r = await fetch(img.url, { headers: { "user-agent": "RealifyProbe/0.1 (test)" } });
-    if (!r.ok) { out.push({ url: img.url, label: img.label, error: `fetch ${r.status}` }); continue; }
-    const buf = new Uint8Array(await r.arrayBuffer());
-    let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-    const dataUri = `data:${r.headers.get("content-type") || "image/jpeg"};base64,${btoa(bin)}`;
-    for (const model of body.models || []) {
-      const t0 = Date.now();
-      try {
-        const res = await env.AI.run(model, {
-          messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: dataUri } }] }],
-          max_tokens: 150, temperature: 0,
-        });
-        const text = typeof res === "string" ? res : (res.response ?? JSON.stringify(res));
-        out.push({ label: img.label, model, ms: Date.now() - t0, usage: res.usage || null, answer: String(typeof text === "string" ? text : JSON.stringify(text)).slice(0, 220) });
-      } catch (e) {
-        out.push({ label: img.label, model, error: String(e.message || e).slice(0, 220) });
-      }
-    }
-  }
-  return { results: out };
+
+// ================= Site / dropshipping / görsel kontrolleri =================
+
+// Tarayıcı ve sosyal medya: burada satıcı bir web sitesidir, alan adı ekrandan veya linkten okunur
+const WEB_APPS = ["Chrome", "Samsung Internet", "Firefox", "Instagram", "TikTok", "Facebook", "Web"];
+
+// Büyük platformlar ve genel siteler: alan adı katmanı gizlenir (yaşı/popülerliği anlamsız)
+const BIG = ["etsy", "amazon", "temu", "aliexpress", "shein", "ebay", "trendyol", "walmart", "hepsiburada", "n11",
+  "google", "instagram", "facebook", "fb", "tiktok", "youtube", "apple", "linktr", "bit", "wa", "whatsapp", "twitter",
+  "x", "threads", "pinterest", "reddit", "wikipedia", "microsoft", "shopify", "myshopify", "paypal", "klarna", "gstatic",
+  "cdninstagram", "fbcdn", "ty", "amzn", "a", "zara", "hm", "nike", "adidas", "asos", "argos", "tesco", "boots", "ikea"];
+
+function regDomain(host) {
+  const p = String(host || "").toLowerCase().replace(/^www\./, "").split(".").filter(Boolean);
+  if (p.length < 2) return null;
+  const two = p.slice(-2).join(".");
+  return /^(co|com|org|net|gov|ac|ltd|plc)\.[a-z]{2}$/.test(two) && p.length >= 3 ? p.slice(-3).join(".") : two;
+}
+function isBigSite(d) {
+  const p = d.split(".");
+  const name = /^(co|com|org|net)$/.test(p[p.length - 2]) && p.length >= 3 ? p[p.length - 3] : p[p.length - 2];
+  return BIG.includes(name);
 }
 
-// ---- GEÇİCİ: iki ürün fotoğrafı aynı ürün mü? ----
+async function rdapBoot(env) {
+  if (globalThis.__boot) return globalThis.__boot;
+  let b = await cacheGet(env, "rdapboot");
+  if (!b) {
+    const j = await (await fetch("https://data.iana.org/rdap/dns.json")).json();
+    b = {}; for (const [tlds, urls] of j.services || []) for (const t of tlds) b[t] = urls[0];
+    await cachePut(env, "rdapboot", b, 7 * 86400);
+  }
+  return (globalThis.__boot = b);
+}
+
+// Link platform dışıysa linkin alan adı; tarayıcı / sosyal medyada ekrandaki ilk gerçek alan adı
+async function siteDomain(env, link, text, app) {
+  if (link && !link.app) return regDomain(link.host);
+  if (!WEB_APPS.includes(app)) return null;
+  const boot = await rdapBoot(env).catch(() => ({}));
+  const re = /(?:^|[\s(@/])(?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,12})(?=[\s/:?)#,]|$)/gim;
+  for (const m of String(text).toLowerCase().matchAll(re)) {
+    if (m[0].trim().startsWith("@")) continue;               // e-posta / kullanıcı adı
+    const d = regDomain(m[1]);
+    if (!d || isBigSite(d)) continue;
+    if (!boot[d.split(".").pop()]) continue;                 // gerçek bir TLD değil (OCR gürültüsü)
+    return d;
+  }
+  return null;
+}
+
+async function cacheGet(env, k) {
+  try { return await (await env.LIMITER.get(env.LIMITER.idFromName("cache")).fetch(`https://c/cache/get?k=${encodeURIComponent(k)}`)).json(); }
+  catch { return null; }
+}
+async function cachePut(env, k, v, ttl = 86400) {
+  try { await env.LIMITER.get(env.LIMITER.idFromName("cache")).fetch(`https://c/cache/put?k=${encodeURIComponent(k)}&ttl=${ttl}`, { method: "POST", body: JSON.stringify(v) }); }
+  catch {}
+}
+
+// Sahte site kontrolü. Sonuç 24 saat önbellekte: aynı siteyi başka kullanıcı sorarsa kredi / istek harcanmaz.
+async function siteCheck(env, ctx, meter, d, lang) {
+  let f = await cacheGet(env, "site:" + d);
+  let cached = !!f;
+  if (!f) {
+    const [age, radar, tp] = await Promise.all([rdapAge(env, d), radarRank(env, d), trustpilot(env, meter, d)]);
+    f = { domain: d, ...age, radar, trustpilot: tp };
+    await cachePut(env, "site:" + d, f);
+  }
+  const scan = await urlScan(env, ctx, d);
+  return { ...siteVerdict({ ...f, scan }, MSG[lang].site), cached };
+}
+
+async function rdapAge(env, d) {
+  try {
+    const boot = await rdapBoot(env);
+    const base = boot[d.split(".").pop()];
+    if (!base) return {};
+    const r = await fetch(`${base.replace(/\/$/, "")}/domain/${d}`, { headers: { accept: "application/rdap+json" } });
+    if (!r.ok) return {};
+    const j = await r.json();
+    const reg = (j.events || []).find(e => e.eventAction === "registration")?.eventDate;
+    return reg ? { registered: reg.slice(0, 10), ageDays: Math.round((Date.now() - Date.parse(reg)) / 864e5) } : {};
+  } catch { return {}; }
+}
+
+async function radarRank(env, d) {
+  if (!env.CF_API_TOKEN) return null;
+  try {
+    const r = await fetch(`https://api.cloudflare.com/client/v4/radar/ranking/domain/${d}`, { headers: { authorization: `Bearer ${env.CF_API_TOKEN}` } });
+    const j = await r.json();
+    const x = j.result && j.result.details_0;
+    if (!x) return { bucket: null };
+    return { bucket: x.bucket != null ? String(x.bucket) : null, rank: x.rank ?? null };
+  } catch { return null; }
+}
+
+// Trustpilot: sadece BİREBİR aynı alan adının sayfası (trustpilot.com/review/<alan adı>) kabul edilir
+async function trustpilot(env, meter, d) {
+  try {
+    const hits = await tavily(env, meter, `${d} reviews`, ["trustpilot.com"]);
+    const re = new RegExp(`trustpilot\\.com/review/(www\\.)?${d.replace(/\./g, "\\.")}(?:$|[/?#])`, "i");
+    const h = hits.find(x => re.test(x.url));
+    if (!h) return { found: false };
+    const c = String(h.content || "") + " " + String(h.title || "");
+    const sc = c.match(/TrustScore\s*(?:of\s*)?([1-5](?:\.\d)?)/i) || c.match(/([1-5](?:\.\d)?)\s*(?:out of 5|\/\s*5)/i) || c.match(/rated\s+\w+\s+with\s+([1-5](?:\.\d)?)/i);
+    const n = c.match(/([\d.,]+)\s+(?:total\s+)?reviews/i);
+    return { found: true, url: h.url, score: sc ? Number(sc[1]) : null, reviews: n ? n[1] : null, snippet: c.slice(0, 300) };
+  } catch { return null; }
+}
+
+// Cloudflare URL Scanner (isteğe bağlı: URLSCAN_TOKEN secret'ı varsa). Var olan son taramaya bakar;
+// yoksa arka planda yeni tarama başlatır, sonucu sonraki sorguda kullanılır. Free planda taramalar herkese açıktır.
+async function urlScan(env, ctx, d) {
+  if (!env.URLSCAN_TOKEN || !env.CF_ACCOUNT_ID) return null;
+  const c = await cacheGet(env, "scan:" + d);
+  if (c) return c;
+  const base = `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/urlscanner/v2`;
+  const H = { authorization: `Bearer ${env.URLSCAN_TOKEN}`, "content-type": "application/json" };
+  try {
+    const r = await fetch(`${base}/search?q=${encodeURIComponent(`page.domain:"${d}"`)}&size=1`, { headers: H });
+    const j = await r.json().catch(() => ({}));
+    const hit = (j.results || [])[0];
+    if (hit) {
+      const v = { scanned: true, malicious: !!(hit.verdicts && hit.verdicts.malicious), time: hit.task && hit.task.time };
+      await cachePut(env, "scan:" + d, v);
+      return v;
+    }
+    ctx.waitUntil(fetch(`${base}/scan`, { method: "POST", headers: H, body: JSON.stringify({ url: `https://${d}` }) }).catch(() => {}));
+    return { scanned: false, submitted: true };
+  } catch { return null; }
+}
+
+function siteVerdict(f, S) {
+  const age = f.ageDays;
+  const b = f.radar && f.radar.bucket;
+  const ranked = b != null && !String(b).startsWith(">") && Number(b) <= 200000;
+  const unranked = f.radar && !ranked;                 // Radar'a sorabildik ve listede yok
+  const tp = f.trustpilot && f.trustpilot.found ? f.trustpilot : null;
+  let verdict = "belirsiz";
+  if (f.scan && f.scan.malicious) verdict = "riskli";
+  else if (age != null && age < 90 && unranked) verdict = "riskli";
+  else if ((age != null && age < 365 && unranked) || (tp && tp.score != null && tp.score < 2.5)) verdict = "supheli";
+  else if ((ranked || (age != null && age >= 5 * 365)) && !(tp && tp.score != null && tp.score < 3)) verdict = "guvenilir";
+  const parts = [
+    age != null ? S.age(S.days(age)) + (f.registered ? ` (${f.registered})` : "") : S.ageUnknown,
+    f.radar ? (ranked ? S.ranked(Number(b).toLocaleString("en")) : S.unranked) : "",
+    tp ? (tp.score != null ? S.tp(tp.score, tp.reviews) : S.tp("?", tp.reviews)) : (f.trustpilot ? S.tpNone : ""),
+    f.scan && f.scan.malicious ? S.scanBad : "",
+  ].filter(Boolean);
+  return { domain: f.domain, verdict, note: parts.join(". ") + ".", ageDays: age ?? null, registered: f.registered || null,
+    radarBucket: b ?? null, trustpilot: tp ? { url: tp.url, score: tp.score, reviews: tp.reviews } : null, scan: f.scan || null };
+}
+
+// Bağımsız mağaza sayfasından ana görsel (og:image). Etsy/Amazon/eBay/Trendyol/AliExpress Worker'ı engelliyor (test edildi).
+async function fetchOg(u) {
+  try {
+    const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", accept: "text/html" } });
+    if (!r.ok) return null;
+    const html = (await r.text()).slice(0, 400000);
+    const m = html.match(/<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]*content=["']([^"']+)/i) || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:image["']/i);
+    if (!m) return null;
+    let img = m[1].replace(/&amp;/g, "&");
+    if (img.startsWith("//")) img = "https:" + img;
+    if (img.startsWith("http://")) img = "https://" + img.slice(7);
+    return { image: img };
+  } catch { return null; }
+}
+
 async function toDataUri(u) {
-  const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 RealifyProbe" } });
-  if (!r.ok) throw new Error(`fetch ${r.status} ${u.slice(0, 80)}`);
+  const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 Realify" } });
+  if (!r.ok) throw new Error(`image ${r.status}`);
   const buf = new Uint8Array(await r.arrayBuffer());
+  if (buf.length > 3_000_000) throw new Error("image too large");
   let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-  return `data:${r.headers.get("content-type") || "image/jpeg"};base64,${btoa(bin)}`;
-}
-async function probeCompare(env, body) {
-  const prompt = "Image 1 and Image 2 are product photos from two different shops. Is it the SAME physical product " +
-    "(same model/design, possibly different photo, angle, background or watermark) or a DIFFERENT product? " +
-    "Ignore shop branding and text overlays. Reply ONLY JSON: {\"same\": true|false, \"confidence\": 0-100, \"reason\": \"short\"}";
-  const out = [];
-  // Her görseli tek cümleyle tarif et (seçilen görsel gerçekten ürün mü, kontrol için)
-  for (const d of body.describe || []) {
-    try {
-      const uri = await toDataUri(d.url);
-      const res = await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", { messages: [{ role: "user", content: [
-        { type: "text", text: "Describe the main product in this image in one short sentence." },
-        { type: "image_url", image_url: { url: uri } }] }], max_tokens: 60, temperature: 0 });
-      out.push({ label: "DESCRIBE " + d.label, answer: String(typeof res.response === "string" ? res.response : JSON.stringify(res.response)).slice(0, 200) });
-    } catch (e) { out.push({ label: "DESCRIBE " + d.label, error: e.message }); }
-  }
-  for (const p of body.pairs || []) {
-    let a, b;
-    try { a = await toDataUri(p.a); b = await toDataUri(p.b); } catch (e) { out.push({ label: p.label, error: e.message }); continue; }
-    for (const model of body.models || []) {
-      try {
-        const res = await env.AI.run(model, { messages: [{ role: "user", content: [
-          { type: "text", text: prompt },
-          { type: "text", text: "Image 1:" }, { type: "image_url", image_url: { url: a } },
-          { type: "text", text: "Image 2:" }, { type: "image_url", image_url: { url: b } },
-        ] }], max_tokens: 150, temperature: 0 });
-        const ans = typeof res.response === "string" ? res.response : JSON.stringify(res.response ?? res);
-        out.push({ label: p.label, model, neurons: res.usage?.neurons, answer: ans.slice(0, 220) });
-      } catch (e) { out.push({ label: p.label, model, error: String(e.message || e).slice(0, 220) }); }
-    }
-  }
-  return { results: out };
+  return `data:${(r.headers.get("content-type") || "image/jpeg").split(";")[0]};base64,${btoa(bin)}`;
 }
 
-// GEÇİCİ TEST: linkten ilan görseli (og:image) Worker'dan alınabiliyor mu, ve o görsel gerçekten ürün mü
-async function probeOg(env, body) {
-  const UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
-  const out = [];
-  for (const u of body.urls || []) {
-    const row = { url: u.slice(0, 120) };
-    try {
-      const r = await fetch(u, { headers: { "user-agent": UA, "accept": "text/html", "accept-language": "en-US,en;q=0.9" }, redirect: "follow" });
-      row.status = r.status;
-      const html = (await r.text()).slice(0, 600000);
-      row.bytes = html.length;
-      const meta = (prop) => { const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']+)`, "i")) || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${prop}["']`, "i")); return m ? m[1].replace(/&amp;/g, "&") : null; };
-      row.ogTitle = (meta("og:title") || (html.match(/<title>([^<]*)/i) || [])[1] || "").slice(0, 100);
-      row.ogImage = meta("og:image") || (html.match(/data-old-hires=["'](https:[^"']+)/) || html.match(/"hiRes":"(https:[^"]+)"/) || [])[1] || null;
-      if (row.ogImage) {
-        const uri = await toDataUri(row.ogImage);
-        const res = await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", { messages: [{ role: "user", content: [
-          { type: "text", text: "Describe the main product in this image in one short sentence." },
-          { type: "image_url", image_url: { url: uri } }] }], max_tokens: 60, temperature: 0 });
-        row.imageIs = String(typeof res.response === "string" ? res.response : JSON.stringify(res.response)).slice(0, 160);
-      }
-    } catch (e) { row.error = e.message; }
-    out.push(row);
+const VISION_A = "@cf/meta/llama-4-scout-17b-16e-instruct";
+const VISION_B = "@cf/mistralai/mistral-small-3.1-24b-instruct";
+
+async function vision(env, meter, model, content, maxTokens = 120) {
+  const r = await env.AI.run(model, { messages: [{ role: "user", content }], max_tokens: maxTokens, temperature: 0 });
+  const s = typeof r === "string" ? r : r && r.response;
+  meter.visionCalls = (meter.visionCalls || 0) + 1;
+  meter.addAi(model, r && r.usage, [], s);
+  return typeof s === "object" && s ? s : parseJson(String(s || ""));
+}
+
+const SAME_PROMPT = "Image 1 is a phone screenshot of a shopping page; look ONLY at the main product photo in it. " +
+  "Image 2 is a product photo from another shop. Is it the SAME physical product (same model/design; photo, angle, " +
+  "background, watermark may differ) or a DIFFERENT product? Similar-looking products of a different model are DIFFERENT. " +
+  "Reply ONLY JSON: {\"same\": true|false, \"confidence\": 0-100}";
+
+async function isSame(env, meter, model, a, b) {
+  const o = await vision(env, meter, model, [{ type: "text", text: SAME_PROMPT },
+    { type: "text", text: "Image 1:" }, { type: "image_url", image_url: { url: a } },
+    { type: "text", text: "Image 2:" }, { type: "image_url", image_url: { url: b } }], 60);
+  return o.same === true && Number(o.confidence) >= 70;
+}
+
+// Dropshipping: ürün adıyla AliExpress'te ara; görsellerden biri İKİ modelce de "aynı ürün" denirse eşleşme var.
+// (Test: tek model benzer ama farklı modelleri "aynı" sanabiliyor; iki modelin anlaşması şart.)
+async function dropship(env, meter, ent, screen) {
+  const q = `${ent.brand ? ent.brand + " " : ""}${ent.product}`.slice(0, 120);
+  const body = { query: q, search_depth: "basic", max_results: 5, include_domains: ["aliexpress.com"], include_images: true };
+  const r = await fetch("https://api.tavily.com/search", { method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${env.TAVILY_API_KEY}` }, body: JSON.stringify(body) });
+  meter.tavilyQueries++;
+  if (!r.ok) return { searched: false };
+  const d = await r.json();
+  const results = d.results || [];
+  meter.tavilyResults += results.length;
+  const imgs = (d.images || []).map(x => typeof x === "string" ? x : x && x.url).filter(Boolean).slice(0, 3);
+  const prices = [];
+  for (const x of results) for (const m of String(x.content || "").matchAll(/(US\s?\$|\$|£|€)\s?(\d{1,4}(?:[.,]\d{1,2})?)/g)) {
+    const v = Number(m[2].replace(",", ".")); if (v > 0) prices.push({ c: m[1].replace(/US\s?/, ""), v });
   }
-  return out;
+  const cur = prices[0] && prices[0].c;
+  const vs = prices.filter(p => p.c === cur).map(p => p.v).sort((a, b) => a - b);
+  const priceText = vs.length ? (vs[0] === vs[vs.length - 1] ? `${cur}${vs[0]}` : `${cur}${vs[0]}–${cur}${vs[vs.length - 1]}`) : "";
+  for (const u of imgs) {
+    let uri; try { uri = await toDataUri(u); } catch { continue; }
+    if (!(await isSame(env, meter, VISION_A, screen, uri).catch(() => false))) continue;
+    if (await isSame(env, meter, VISION_B, screen, uri).catch(() => false)) {
+      return { searched: true, match: true, image: u, url: results[0] && results[0].url, priceText, query: q };
+    }
+  }
+  return { searched: true, match: false, compared: imgs.length, priceText: "", query: q };
+}
+
+// Yapay zekâ görsel sinyali: sadece yardımcı. Asla "görsel gerçek" demez.
+async function aiImageSignal(env, meter, img, name) {
+  if (/chatgpt|dall[-_ ]?e|midjourney|gemini_generated|ai[-_]generated|stable[-_]?diffusion|firefly|leonardo/i.test(name || "")) {
+    return { flag: true, byName: true, name };
+  }
+  const o = await vision(env, meter, VISION_A, [{ type: "text", text:
+    "This is a shopping page or product photo. Look ONLY at the main product photo. Is that product photo AI-generated " +
+    "(synthetic render, melted text, impossible details, unnatural textures) rather than a real camera photo? " +
+    "Reply ONLY JSON: {\"ai\": true|false, \"confidence\": 0-100}" }, { type: "image_url", image_url: { url: img } }], 60);
+  const flag = o.ai === true && Number(o.confidence) >= 85;
+  return { flag, byName: false, confidence: Number(o.confidence) || null };
 }
