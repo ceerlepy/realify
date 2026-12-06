@@ -16,6 +16,11 @@ for (const i of idx.slice(-3)) console.log(`  @${i}: ${clip(a.raw.slice(i - 60, 
 const cs = low.indexOf("customers say");
 if (cs >= 0) console.log(`  customers say: ${clip(a.raw.slice(cs, cs + 500), 500)}`);
 // 2) Satıcı profil sayfası
+const sid = (a.raw.match(/[?&;]seller=([A-Z0-9]{10,16})/) || [])[1];
+console.log(`LISTING sellerId=${sid || "-"} reviewed_in=${(low.match(/reviewed in/g) || []).length} sign_in=${low.includes("sign in to see")}`);
+const ri = low.indexOf("reviewed in");
+if (ri >= 0) console.log(`  review text: ${clip(a.raw.slice(Math.max(0, ri - 200), ri + 500), 700)}`);
+if (!process.argv[3]) process.exit(0);
 const s = await ex(`https://www.amazon.com/sp?seller=${process.argv[3]}`);
 const sl = s.raw.toLowerCase();
 console.log(`SELLER PAGE len=${s.raw.length} failed=${JSON.stringify(s.failed || []).slice(0, 120)} positive=${clip((s.raw.match(/\d+% positive[^\n]{0,60}/i) || [""])[0], 90)} ratings=${clip((s.raw.match(/[\d,]+ ratings/i) || [""])[0], 30)}`);
