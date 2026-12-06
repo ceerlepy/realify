@@ -109,9 +109,10 @@ class CaptureService : Service() {
         try {
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             val text = Tasks.await(recognizer.process(InputImage.fromBitmap(bmp, 0))).text
-            if (text.isBlank()) throw IllegalStateException(getString(R.string.err_no_text))
+            val link = AppState.clipLink.also { AppState.clipLink = null }
+            if (text.isBlank() && link == null) throw IllegalStateException(getString(R.string.err_no_text))
             val app = TARGET_APPS[AppState.lastTarget] ?: getString(R.string.unknown_app)
-            val result = Analyzer.analyze(this@CaptureService, app, text)
+            val result = Analyzer.analyze(this@CaptureService, app, text, link)
                 .put("app", app).put("ts", System.currentTimeMillis())
             Notifs.result(this@CaptureService, result)
         } catch (e: Exception) {

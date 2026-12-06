@@ -20,6 +20,7 @@ val TARGET_APPS = mapOf(
 object AppState {
     @Volatile var busy = false            // yakalama/analiz sürüyor mu
     @Volatile var lastTarget: String? = null  // en son ön plandaki hedef uygulama
+    @Volatile var clipLink: String? = null    // 🕸️ Web'e dokunurken panoda olan ilan linki
 }
 
 object Perms {

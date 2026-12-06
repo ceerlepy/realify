@@ -41,6 +41,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,6 +126,8 @@ class MainActivity : ComponentActivity() {
         ) {
             item(key = "header$t") { Header() }
             item { Hero(running, ready, quota) }
+            item { SectionTitle(stringResource(R.string.section_link)) }
+            item { LinkBox() }
 
             if (!ready || steps.any { !it.ok }) {
                 item { SectionTitle(stringResource(R.string.section_setup)) }
@@ -165,6 +170,7 @@ class MainActivity : ComponentActivity() {
                     HowRow("1", stringResource(R.string.how1_title), stringResource(R.string.how1_text))
                     HowRow("2", stringResource(R.string.how2_title), stringResource(R.string.how2_text))
                     HowRow("3", stringResource(R.string.how3_title), stringResource(R.string.how3_text))
+                    HowRow("★", stringResource(R.string.how4_title), stringResource(R.string.how4_text))
                 }
             }
             item {
@@ -243,6 +249,36 @@ class MainActivity : ComponentActivity() {
             ) {
                 Text(stringResource(if (running) R.string.btn_stop else R.string.btn_start), fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
+        }
+    }
+
+    @Composable
+    private fun LinkBox() {
+        var text by remember { mutableStateOf("") }
+        val ok = Links.find(text) != null
+        Card {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text(stringResource(R.string.link_hint), fontSize = 13.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    startActivity(Intent(this@MainActivity, LinkCheckActivity::class.java)
+                        .putExtra(LinkCheckActivity.EXTRA_LINK, text))
+                    text = ""
+                },
+                enabled = ok,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Brand),
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+            ) { Text(stringResource(R.string.link_button), fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.link_tip), color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
         }
     }
 

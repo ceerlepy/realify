@@ -7,14 +7,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Ekrandan okunan metni Realify Worker'ına (Cloudflare, ücretsiz katman) gönderir.
+ * Ekrandan okunan metni ve varsa ilan linkini Realify Worker'ına (Cloudflare) gönderir.
  * Worker: Workers AI ile ürün/satıcıyı çıkarır, Tavily ile Reddit, Trustpilot vb. arar, karar verir.
  */
 object Analyzer {
-    fun analyze(ctx: Context, app: String, screenText: String): JSONObject {
+    fun analyze(ctx: Context, app: String, screenText: String, link: String? = null): JSONObject {
         // Sonuç metinleri cihaz diline göre: Türkçe cihazda TR, diğerlerinde EN
         val lang = if (Locale.getDefault().language == "tr") "tr" else "en"
         val body = JSONObject().put("app", app).put("text", screenText.take(4000)).put("lang", lang)
+        // İlan linki (paylaş / pano / yapıştır): Worker ilan sayfasını ve satıcının kendi sayfasını okur
+        if (!link.isNullOrBlank()) body.put("link", link)
         val conn = (URL(BuildConfig.API_URL + "/check").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000

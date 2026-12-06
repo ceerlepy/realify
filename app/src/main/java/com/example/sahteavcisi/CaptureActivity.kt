@@ -7,12 +7,23 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 
-/** Görünmez ekran: sistemin "ekranı paylaş" onayını ister, sonra CaptureService'i başlatır. */
+/**
+ * Görünmez ekran: önce panoda kopyalanmış bir ilan linki var mı bakar (pano ancak pencere odaktayken
+ * okunabilir), sonra sistemin "ekranı paylaş" onayını ister ve CaptureService'i başlatır.
+ */
 class CaptureActivity : Activity() {
     private val req = 42
+    private var asked = false
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || asked) return
+        asked = true
+        AppState.clipLink = runCatching { Links.fromClipboard(this) }.getOrNull()
+        requestCapture()
+    }
+
+    private fun requestCapture() {
         val mpm = getSystemService(MediaProjectionManager::class.java)
         val intent = if (Build.VERSION.SDK_INT >= 34)
             // Tüm ekranı yakala; "tek uygulama" seçim ekranını atla

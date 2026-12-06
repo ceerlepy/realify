@@ -40,11 +40,12 @@ export default {
 
     let body;
     try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
-    const app = String(body.app || "Bilinmeyen uygulama").slice(0, 40);
+    const link = normLink(body.link);          // ilanın linki (paylaş / pano / yapıştır); yoksa null
+    const app = (link && link.app) || String(body.app || "Bilinmeyen uygulama").slice(0, 40);
     const text = String(body.text || "").slice(0, 4000);
     const lang = body.lang === "tr" ? "tr" : "en";
     const T = MSG[lang];
-    if (!text.trim()) return json({ error: "empty text" }, 400);
+    if (!text.trim() && !link) return json({ error: "empty text" }, 400);
 
     // Günlük sınır (Workers AI ücretsiz kotasını aşmamak için)
     const lim = await takeQuota(env);
@@ -55,8 +56,19 @@ export default {
     const meter = newMeter();
     const started = Date.now();
     try {
-      // 1) Ekran metninden ürün / satıcı çıkar (küçük model)
-      const ent = await extract(env, meter, app, text);
+      // 0) Link varsa ilan sayfasının kendisini oku (ürün, fiyat, satıcı ve satıcının profil linki orada)
+      let listing = null;
+      if (link) {
+        const lp = await tavilyExtract(env, meter, [link.href], "listing");
+        if (lp[0]) listing = lp[0];
+      }
+      const evidenceText = [
+        text,
+        listing ? `İLAN SAYFASI (${link.href}):\n${listing.text}` : (link ? `İLAN LİNKİ: ${link.href}` : ""),
+      ].filter(Boolean).join("\n\n");
+
+      // 1) Ekran / ilan metninden ürün / satıcı çıkar (küçük model)
+      const ent = await extract(env, meter, app, evidenceText);
       if (!ent.product && !ent.seller) {
         const out = result("belirsiz", ent, T.noProductTitle, T.noProductText, [], []);
         out.meta = finishMeter(meter, started, lim);
@@ -71,8 +83,9 @@ export default {
       const platformDomains = PLATFORM_DOMAINS[app] || null;
       const qShop = ent.seller ? `${ent.seller} shop reviews` : `${ent.product} ${ent.brand} reviews`.trim();
       const qRep = `"${subject}" reviews scam fake complaints`;
-      // Etsy'de yorum sayfasının adresi sabit kalıpta: aramayı beklemeden doğrudan okuyoruz
-      const directUrls = shopReviewUrls(app, ent.seller);
+      // Satıcının yorum sayfası: önce ilan sayfasındaki satıcı linkinden (kesin), yoksa ekrandaki addan kur
+      const fromListing = listing ? sellerUrlsFromListing(app, link.host, listing.raw) : [];
+      const directUrls = fromListing.length ? fromListing : shopReviewUrls(app, ent.seller);
       const [r1, r2, direct] = await Promise.all([
         tavily(env, meter, qShop, platformDomains),
         tavily(env, meter, qRep, REVIEW_DOMAINS),
@@ -95,7 +108,9 @@ export default {
         const shopHit = sellerHits.find(h => platformDomains.some(d => h.url.includes(d)));
         if (shopHit) pages = await tavilyExtract(env, meter, [shopHit.url]);
       }
-      pages = pages.filter(p => p.text && (sellerKey.length < 4 || normKey(p.url + p.text.slice(0, 3000)).includes(sellerKey)));
+      // İlandaki satıcı linkinden geldiyse sayfa kesin o satıcınındır; değilse adın geçtiğini doğrula
+      pages = pages.filter(p => p.text && (fromListing.length > 0 || sellerKey.length < 4 ||
+        normKey(p.url + p.text.slice(0, 3000)).includes(sellerKey)));
       for (const p of [...pages].reverse()) {   // unshift ile 1. sayfa en önde kalsın
         if (!seen.has(p.url)) {
           seen.add(p.url);
@@ -104,7 +119,7 @@ export default {
       }
 
       // 3) Karar (büyük model)
-      const v = await judge(env, meter, app, ent, sellerHits, otherHits, text, lang, pages);
+      const v = await judge(env, meter, app, ent, sellerHits, otherHits, evidenceText, lang, pages);
 
       const levels = normLevels(v.levels);
       let reasons = Array.isArray(v.reasons) ? v.reasons.slice(0, 6).map(String) : [];
@@ -138,7 +153,10 @@ export default {
 
       const out = result(verdict, ent, v.headline, v.summary, reasons, sources);
       out.levels = levels;
-      out.meta = finishMeter(meter, started, lim, { sellerSources: sellerHits.length, otherSources: otherHits.length });
+      out.meta = finishMeter(meter, started, lim, {
+        sellerSources: sellerHits.length, otherSources: otherHits.length,
+        linkUsed: !!link, listingRead: !!listing, sellerPageFromLink: fromListing.length > 0,
+      });
       log(app, ent, out);
       return json(out);
     } catch (e) {
@@ -197,6 +215,58 @@ Use empty strings when unknown. Do not invent.` },
   };
 }
 
+// Desteklenen ilan linkleri (kısa linkler dahil) -> platform adı
+const LINK_HOSTS = [
+  [/(^|\.)etsy\.(com|me)$/, "Etsy"],
+  [/(^|\.)(amazon\.[a-z.]+|amzn\.(to|eu)|a\.co)$/, "Amazon"],
+  [/(^|\.)temu\.(com|to)$/, "Temu"],
+  [/(^|\.)aliexpress\.[a-z.]+$/, "AliExpress"],
+  [/(^|\.)shein\.[a-z.]+$/, "SHEIN"],
+  [/(^|\.)ebay\.[a-z.]+$/, "eBay"],
+  [/(^|\.)(trendyol\.com|ty\.gl)$/, "Trendyol"],
+];
+
+function normLink(v) {
+  if (!v) return null;
+  try {
+    const u = new URL(String(v).trim());
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const host = u.hostname.toLowerCase();
+    const hit = LINK_HOSTS.find(([re]) => re.test(host));
+    if (!hit) return null;
+    u.protocol = "https:";
+    return { href: u.toString().slice(0, 600), host, app: hit[1] };
+  } catch { return null; }
+}
+
+// İlan sayfasının ham içeriğinden satıcının profil / yorum sayfasını bul (kesin ID ile)
+function sellerUrlsFromListing(app, host, raw) {
+  const t = String(raw || "");
+  const m = re => (t.match(re) || [])[1];
+  if (app === "Amazon") {
+    const id = m(/[?&;]seller=([A-Z0-9]{10,16})/);
+    const h = /^(www\.)?amazon\./.test(host) ? host : "www.amazon.com";
+    if (id) return [`https://${h.startsWith("www.") ? h : "www." + h}/sp?seller=${id}`];
+  }
+  if (app === "eBay") {
+    const u = m(/ebay\.[a-z.]+\/usr\/([A-Za-z0-9._-]{3,64})/) || m(/feedback_profile\/([A-Za-z0-9._-]{3,64})/);
+    if (u) return [`https://www.ebay.com/fdbk/feedback_profile/${encodeURIComponent(u.toLowerCase())}`];
+  }
+  if (app === "Etsy") {
+    const shop = m(/etsy\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?shop\/([A-Za-z0-9]{3,30})/);
+    if (shop) return shopReviewUrls("Etsy", shop);
+  }
+  if (app === "AliExpress") {
+    const id = m(/aliexpress\.[a-z.]+\/store\/(\d{4,})/);
+    if (id) return [`https://www.aliexpress.com/store/${id}`];
+  }
+  if (app === "Trendyol") {
+    const p = m(/(trendyol\.com\/(?:sr\?mid=\d+|magaza\/[a-z0-9-]+-m-\d+))/i);
+    if (p) return [`https://www.${p}`];
+  }
+  return [];
+}
+
 // Ekrandaki satıcı adından kurulabilen yorum sayfaları.
 // Etsy: mağaza adı boşluksuz harf/rakam; eBay: kullanıcı adıyla feedback profili.
 // Amazon, Temu, AliExpress, SHEIN, Trendyol satıcı sayfası ekranda görünmeyen bir ID ister;
@@ -219,7 +289,12 @@ function reviewSlice(raw, max = 2500) {
   return t.slice(Math.max(0, i - 200), Math.max(0, i - 200) + max);
 }
 
-async function tavilyExtract(env, meter, urls) {
+// İlan sayfası: ürün bilgisi başta olur, baştan al
+function listingSlice(raw, max = 3500) {
+  return String(raw || "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+async function tavilyExtract(env, meter, urls, mode = "reviews") {
   try {
     const r = await fetch("https://api.tavily.com/extract", {
       method: "POST",
@@ -231,7 +306,11 @@ async function tavilyExtract(env, meter, urls) {
     const d = await r.json();
     const ok = (d.results || []).filter(x => x.raw_content);
     meter.extractOk += ok.length;
-    return ok.map(x => ({ url: x.url, title: x.title || x.url, text: reviewSlice(x.raw_content) }));
+    return ok.map(x => ({
+      url: x.url, title: x.title || x.url,
+      text: mode === "listing" ? listingSlice(x.raw_content) : reviewSlice(x.raw_content),
+      raw: String(x.raw_content).slice(0, 200000),
+    }));
   } catch {
     return [];   // okunamazsa arama sonuçlarıyla devam
   }

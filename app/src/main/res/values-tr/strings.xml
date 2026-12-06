@@ -87,4 +87,15 @@
     <string name="err_screenshot">Ekran görüntüsü alınamadı</string>
     <string name="err_server">Sunucu hatası %1$d: %2$s</string>
     <string name="web_desc">Bu ürünü kontrol et</string>
+    <string name="share_label">Realify ile kontrol et</string>
+    <string name="section_link">Linkle kontrol</string>
+    <string name="link_hint">İlan linkini yapıştır (Etsy, Amazon, Temu…)</string>
+    <string name="link_button">Kontrol et</string>
+    <string name="link_tip">En isabetlisi: ilanın linkini kopyala, sonra 🕸️ Web\'e dokun ya da Paylaş → Realify.</string>
+    <string name="link_checking">İlan kontrol ediliyor…</string>
+    <string name="link_checking_text">İlan ve satıcının kendi sayfası okunuyor, ardından yorumlar aranıyor.</string>
+    <string name="link_unsupported">Bu desteklenen bir ilan linki değil. Desteklenenler: Etsy, Amazon, Temu, AliExpress, SHEIN, eBay, Trendyol.</string>
+    <string name="close">Kapat</string>
+    <string name="how4_title">En isabetlisi: link</string>
+    <string name="how4_text">İlanın linkini kopyalayıp 🕸️ Web\'e dokun ya da Paylaş → Realify. Böylece satıcının kendi sayfası okunur.</string>
 </resources>
