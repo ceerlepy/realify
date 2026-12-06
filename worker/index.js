@@ -593,7 +593,7 @@ async function probeOg(env, body) {
       row.bytes = html.length;
       const meta = (prop) => { const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']+)`, "i")) || html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']${prop}["']`, "i")); return m ? m[1].replace(/&amp;/g, "&") : null; };
       row.ogTitle = (meta("og:title") || (html.match(/<title>([^<]*)/i) || [])[1] || "").slice(0, 100);
-      row.ogImage = meta("og:image");
+      row.ogImage = meta("og:image") || (html.match(/data-old-hires=["'](https:[^"']+)/) || html.match(/"hiRes":"(https:[^"]+)"/) || [])[1] || null;
       if (row.ogImage) {
         const uri = await toDataUri(row.ogImage);
         const res = await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct", { messages: [{ role: "user", content: [
