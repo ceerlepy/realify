@@ -19,4 +19,6 @@ jobs:
       - name: Probe
         env:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
-        run: node scripts/probe.mjs ${{ inputs.shops }}
+        run: |
+          node scripts/probe.mjs ${{ inputs.shops }}
+          for s in ${{ inputs.shops }}; do echo "######## probe2 $s"; node scripts/probe2.mjs "$s"; done
