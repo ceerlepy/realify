@@ -371,9 +371,17 @@ Kurallar:
 - Piyasa değeri, fiyat, puan veya sayı UYDURMA. Sadece ekranda veya kaynakta açıkça yazanı kullan. OCR'daki sayılar bozuk olabilir; emin değilsen kullanma.
 - Düşük fiyat tek başına "riskli" sebebi değildir; en fazla "supheli".
 - "riskli" demek için somut kanıt gerekir (ör. ekrandaki yorumlarda sahte/gelmedi şikayeti, çok düşük puan, B'de dolandırıcılık şikayeti).
-- Ekrandaki sinyalleri MUTLAKA kullan: mağaza puanı, yorum sayısı, satış sayısı, "Star Seller" gibi rozetler, mağazanın ne zamandır açık olduğu, görünen yorumlar.
-  Ör. yüksek puan + çok sayıda yorum/satış → satıcı için "guvenilir"; çok az satış + yeni mağaza + markalı ürün çok ucuz → "supheli".
-- B'de platformun kendi mağaza/yorum sayfası (ör. etsy.com/shop/...) varsa bu satıcının GERÇEK müşteri yorumlarıdır; en güçlü kanıt budur.
+- OLUMSUZ YORUMLAR BİRİNCİ ÖNCELİKTİR. Yıldız puanı, yorum sayısı ve olumlu yorumlar ZAYIF sinyaldir: satıcılar bunları
+  kolayca şişirebilir (kendi adamlarına yorum yazdırma, sahte yorum). Somut olumsuz deneyimleri taklit etmek zordur.
+  * Bu satıcı için sahtelik/taklit ("fake", "not real", "sahte", "Betrug"), ürün gelmedi, para iadesi yapılmadı,
+    satıcı cevap vermiyor, fotoğraftan çok farklı gibi CİDDİ şikayetler varsa: yüksek puan ve çok sayıda yorum olsa bile
+    satıcı ve ürün için en az "supheli" de. Birden fazla bağımsız ciddi şikayet veya açık dolandırıcılık → "riskli".
+  * Hafif şikayetler (renk biraz farklı, kargo gecikti, ambalaj) tek başına sonucu düşürmez; gerekçede belirt.
+  * Olumsuz yorumları gerekçelerde kısa alıntı veya özetle göster (kim / ne zaman bilgisiyle, varsa).
+  * "guvenilir" demek için: olumsuz yorumlara bakılabilmiş olmalı (B veya D'de satıcının yorumları var) ve ciddi şikayet bulunmamalı.
+    Sadece yüksek puana bakarak "guvenilir" DEME; satıcının yorumlarına ulaşılamadıysa en fazla "belirsiz".
+- Ekrandaki diğer sinyaller destekleyicidir: yeni mağaza, çok az satış, markalı ürünün piyasanın çok altında fiyatı → şüphe artırır.
+- B'de veya D'de platformun kendi mağaza/yorum sayfası (ör. etsy.com/shop/.../reviews) varsa bunlar bu satıcının GERÇEK müşteri yorumlarıdır; en güçlü kanıt budur.
 - "belirsiz"i sadece ne ekranda ne kaynaklarda anlamlı bir sinyal yoksa kullan.
 - headline, summary, note ve reasons alanlarını ${L} yaz. verdict değerleri ve etiketler aşağıdaki gibi kalır.
 
