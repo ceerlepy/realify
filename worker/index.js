@@ -347,8 +347,8 @@ function sellerUrlsFromListing(app, host, raw) {
 function shopReviewUrls(app, seller) {
   const name = String(seller || "").trim();
   if (app === "Etsy" && /^[A-Za-z0-9]{3,30}$/.test(name)) {
-    // Test: ?page=2 Tavily'de hep "Failed to fetch url"; ilk sayfa düzenli okunuyor
-    return [`https://www.etsy.com/shop/${name}/reviews`];
+    // Test: çok yorumlu mağazada 1. ve 2. sayfa okunuyor; az yorumlu mağazada 2. sayfa yok (hata = ücretsiz)
+    return [`https://www.etsy.com/shop/${name}/reviews`, `https://www.etsy.com/shop/${name}/reviews?page=2`];
   }
   if (app === "eBay" && /^[A-Za-z0-9._-]{3,64}$/.test(name)) {
     return [`https://www.ebay.com/fdbk/feedback_profile/${encodeURIComponent(name.toLowerCase())}`];
