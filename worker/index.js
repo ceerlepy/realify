@@ -485,6 +485,8 @@ Kurallar:
     Sadece yüksek puana bakarak "guvenilir" DEME; satıcının yorumlarına ulaşılamadıysa en fazla "belirsiz".
 - Ekrandaki diğer sinyaller destekleyicidir: yeni mağaza, çok az satış, markalı ürünün piyasanın çok altında fiyatı → şüphe artırır.
 - B'de veya D'de platformun kendi mağaza/yorum sayfası (ör. etsy.com/shop/.../reviews) varsa bunlar bu satıcının GERÇEK müşteri yorumlarıdır; en güçlü kanıt budur.
+- MALZEME / SAHTELİK ŞİKAYETİ GÜÇLÜ SİNYALDİR: "eğildi / bükülüyor", "karardı", "yeşil iz bıraktı", "gümüş değil", "taş düştü", "kaplama soyuldu", "resimdeki gibi değil" gibi ürünün ilan edilen malzeme veya kaliteye uymadığını söyleyen yorum, özellikle yorum sayısı azsa (ör. 2 yorumdan biri), ürünü ve satıcıyı en az "supheli" yapar. Notta yorumu kısaca aktar ve yorum sayısını söyle.
+- ÇOK AZ YORUM (<10) yeni / geçmişi olmayan mağaza demektir; pahalı üründe bunu notta belirt.
 - BİLGİ YETERSİZLİĞİ "supheli" DEĞİLDİR. "Yeterli bilgi yok" diyorsan o katman "belirsiz" olur. "supheli" için somut bir olumsuz sinyal yaz (hangi şikayet, hangi ekran bilgisi, hangi site verisi).
 - E'de site "guvenilir" ise (eski alan adı, Radar'da popüler, iyi Trustpilot) sıradan / karışık yorumlar o site veya satıcı için "supheli" sebebi değildir; ancak çok sayıda ciddi şikayet (gelmeyen sipariş, iade yok, dolandırıcılık) "supheli" yapar.
 - headline, summary, note ve reasons alanlarını ${L} yaz. verdict değerleri ve etiketler aşağıdaki gibi kalır.
